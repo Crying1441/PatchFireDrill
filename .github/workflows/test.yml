@@ -1,0 +1,30 @@
+name: Windows tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      # Uses the runner's own git, so this workflow has no third-party actions.
+      - name: Get the code
+        shell: pwsh
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:TOKEN"))
+          Write-Host "::add-mask::$basic"
+          git init -q .
+          git -c "http.extraheader=AUTHORIZATION: basic $basic" fetch -q --depth 1 "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Could not get the code.' }
+          git checkout -q FETCH_HEAD
+      - name: Test on Windows PowerShell 5.1
+        shell: powershell
+        run: ./tests/Run-Tests.ps1
+      - name: Test on PowerShell 7
+        shell: pwsh
+        run: ./tests/Run-Tests.ps1
