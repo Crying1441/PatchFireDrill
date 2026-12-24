@@ -35,6 +35,13 @@ function Assert-Status {
     Assert-Equal $s.IsFixed ($Expected -eq 'Active') 'IsFixed'
 }
 function Write-Text { param([string]$Path, [string]$Text) [IO.File]::WriteAllText($Path, $Text) }
+function Read-Beat {
+    # Retries because the test app may be replacing the file.
+    for ($i = 1; $i -le 20; $i++) {
+        try { return ([IO.File]::ReadAllText($heartbeat) | ConvertFrom-Json) }
+        catch { if ($i -eq 20) { throw }; Start-Sleep -Milliseconds 100 }
+    }
+}
 function Write-Beat {
     param([int]$Id, [DateTime]$Start, [DateTime]$Beat, [string]$Version = '1.0.1')
     Write-Text $heartbeat ([ordered]@{
@@ -99,7 +106,7 @@ Test-Case 'A closed app is NotRunning, not fixed' {
 Test-Case 'An app killed without warning is NotRunning' {
     [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
     [void](Start-PatchDrillApp -Root $root)
-    $id = [int]([IO.File]::ReadAllText($heartbeat) | ConvertFrom-Json).processId
+    $id = [int](Read-Beat).processId
     $p = Get-Process -Id $id
     $p.Kill(); [void]$p.WaitForExit(5000)
     Assert-Status 'NotRunning'
@@ -107,9 +114,9 @@ Test-Case 'An app killed without warning is NotRunning' {
 Test-Case 'Starting twice keeps one app' {
     [void](Install-PatchDrillApp -Version 1.0.0 -Root $root)
     [void](Start-PatchDrillApp -Root $root)
-    $first = ([IO.File]::ReadAllText($heartbeat) | ConvertFrom-Json).processId
+    $first = (Read-Beat).processId
     [void](Start-PatchDrillApp -Root $root)
-    $second = ([IO.File]::ReadAllText($heartbeat) | ConvertFrom-Json).processId
+    $second = (Read-Beat).processId
     Assert-Equal $second $first 'Process number'
 }
 Test-Case 'No install is Unknown' { Assert-Status 'Unknown' }
@@ -147,7 +154,13 @@ Test-Case 'An old or future heartbeat is Unknown' {
         Write-Beat -Id $PID -Start $start -Beat ([DateTime]::UtcNow.AddMinutes($minutes))
         Assert-Status 'Unknown'
     }
-    Write-Beat -Id 0 -Start $start -Beat $start
+}
+Test-Case 'Closing the app never ends another program' {
+    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
+    $me = Get-Process -Id $PID
+    Write-Beat -Id $PID -Start $me.StartTime.ToUniversalTime() -Beat ([DateTime]::UtcNow)
+    Stop-PatchDrillApp -Root $root   # If this were wrong, the test run itself would end here.
+    Assert-Status 'NotRunning'
 }
 Test-Case 'Folders PatchDrill did not create are left alone' {
     [void](New-Item -ItemType Directory -Path $root)
@@ -162,7 +175,7 @@ Test-Case 'A whole drive is refused' {
 }
 Test-Case 'Cleanup closes the app, leaves nothing and can run twice' {
     Start-TestDrill
-    $id = [int]([IO.File]::ReadAllText($heartbeat) | ConvertFrom-Json).processId
+    $id = [int](Read-Beat).processId
     Remove-PatchDrill -Root $root
     Assert-Equal (Test-Path -LiteralPath $root) $false 'Folder still there'
     Assert-Equal ($null -eq (Get-Process -Id $id -ErrorAction SilentlyContinue)) $true 'App closed'
@@ -203,7 +216,7 @@ Test-Case 'Checking late does not change the measured times' {
     Start-TestDrill
     [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
     [void](Restart-PatchDrillApp -Root $root)
-    $real = [string]([IO.File]::ReadAllText($heartbeat) | ConvertFrom-Json | ForEach-Object {
+    $real = [string](Read-Beat | ForEach-Object {
         if ($_.processStartUtc -is [DateTime]) { $_.processStartUtc.ToString('o', $culture) } else { $_.processStartUtc } })
     Start-Sleep -Seconds 3
     $first = Update-PatchDrill -Root $root

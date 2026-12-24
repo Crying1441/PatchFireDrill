@@ -282,7 +282,10 @@ function Stop-PatchDrillApp {
 
     $running = Get-RunningState $paths
     [IO.File]::WriteAllText($paths.Stop, 'all', $script:Utf8)
-    if ($null -ne $running.Process) {
+    # Never wait on, or end, this window or a program that isn't PowerShell.
+    $isApp = $null -ne $running.Process -and $running.Process.Id -ne $PID -and
+        @('powershell', 'pwsh') -contains $running.Process.ProcessName
+    if ($isApp) {
         if (-not $running.Process.WaitForExit(10000)) {
             $running.Process.Kill()
             [void]$running.Process.WaitForExit(5000)
