@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Runs every PatchDrill test. Needs nothing beyond Windows PowerShell 5.1.
+    Runs every PatchFireDrill test. Needs nothing beyond Windows PowerShell 5.1.
 .DESCRIPTION
     Uses temporary folders and cleans them up. Test app windows open and close
     during the run. Exits with code 1 if any test fails.
@@ -11,7 +11,7 @@ param()
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $project  = Split-Path $PSScriptRoot -Parent
-$manifest = Join-Path (Join-Path $project 'src') 'PatchDrill.psd1'
+$manifest = Join-Path (Join-Path $project 'src') 'PatchFireDrill.psd1'
 Import-Module $manifest -Force
 $script:Passed = 0
 $script:Failed = 0
@@ -30,7 +30,7 @@ function Assert-Throws {
 }
 function Assert-Status {
     param([string]$Expected)
-    $s = Get-PatchDrillStatus -Root $root
+    $s = Get-PatchFireDrillStatus -Root $root
     if ($s.Status -ne $Expected) { throw "Status was '$($s.Status)' ($($s.Detail)), expected '$Expected'." }
     Assert-Equal $s.IsFixed ($Expected -eq 'Active') 'IsFixed'
 }
@@ -52,7 +52,7 @@ function Write-Beat {
 function Test-Case {
     param([string]$Name, [scriptblock]$Code)
     # The space in the folder name checks that paths are quoted correctly.
-    $root = Join-Path ([IO.Path]::GetTempPath()) ('PatchDrill test ' + [Guid]::NewGuid().ToString('N'))
+    $root = Join-Path ([IO.Path]::GetTempPath()) ('PatchFireDrill test ' + [Guid]::NewGuid().ToString('N'))
     $versionFile = Join-Path (Join-Path $root 'app') 'version.json'
     $heartbeat   = Join-Path (Join-Path $root 'state') 'heartbeat.json'
     $drillFile   = Join-Path (Join-Path $root 'drill') 'drill.json'
@@ -67,14 +67,14 @@ function Test-Case {
         Write-Host "      $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
     }
     finally {
-        try { Remove-PatchDrill -Root $root -WarningAction SilentlyContinue } catch { Write-Verbose 'Test folder was not a drill folder.' }
+        try { Remove-PatchFireDrill -Root $root -WarningAction SilentlyContinue } catch { Write-Verbose 'Test folder was not a drill folder.' }
         if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 function Start-TestDrill {
-    [void](Install-PatchDrillApp -Version 1.0.0 -Root $root)
-    [void](Start-PatchDrillApp -Root $root)
-    [void](Start-PatchDrill -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $root)
+    [void](Start-PatchFireDrillApp -Root $root)
+    [void](Start-PatchFireDrill -Root $root)
 }
 
 Write-Host "PowerShell $($PSVersionTable.PSVersion) on $([Environment]::OSVersion.VersionString)"
@@ -82,73 +82,73 @@ Write-Host "PowerShell $($PSVersionTable.PSVersion) on $([Environment]::OSVersio
 # Phase 1: the test app and checker
 
 Test-Case 'Core idea: Vulnerable, then InstalledNotActive, then Active' {
-    [void](Install-PatchDrillApp -Version 1.0.0 -Root $root)
-    [void](Start-PatchDrillApp -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $root)
+    [void](Start-PatchFireDrillApp -Root $root)
     Assert-Status 'Vulnerable'
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
     Assert-Status 'InstalledNotActive'
     Start-Sleep -Seconds 5
     Assert-Status 'InstalledNotActive'
-    $s = Get-PatchDrillStatus -Root $root
+    $s = Get-PatchFireDrillStatus -Root $root
     Assert-Equal $s.InstalledVersion '1.0.1' 'InstalledVersion'
     Assert-Equal $s.RunningVersion '1.0.0' 'RunningVersion'
-    [void](Restart-PatchDrillApp -Root $root)
+    [void](Restart-PatchFireDrillApp -Root $root)
     Assert-Status 'Active'
 }
 Test-Case 'A closed app is NotRunning, not fixed' {
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
     Assert-Status 'NotRunning'
-    [void](Start-PatchDrillApp -Root $root)
+    [void](Start-PatchFireDrillApp -Root $root)
     Assert-Status 'Active'
-    Stop-PatchDrillApp -Root $root
+    Stop-PatchFireDrillApp -Root $root
     Assert-Status 'NotRunning'
 }
 Test-Case 'An app killed without warning is NotRunning' {
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
-    [void](Start-PatchDrillApp -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
+    [void](Start-PatchFireDrillApp -Root $root)
     $id = [int](Read-Beat).processId
     $p = Get-Process -Id $id
     $p.Kill(); [void]$p.WaitForExit(5000)
     Assert-Status 'NotRunning'
 }
 Test-Case 'Starting twice keeps one app' {
-    [void](Install-PatchDrillApp -Version 1.0.0 -Root $root)
-    [void](Start-PatchDrillApp -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $root)
+    [void](Start-PatchFireDrillApp -Root $root)
     $first = (Read-Beat).processId
-    [void](Start-PatchDrillApp -Root $root)
+    [void](Start-PatchFireDrillApp -Root $root)
     $second = (Read-Beat).processId
     Assert-Equal $second $first 'Process number'
 }
 Test-Case 'No install is Unknown' { Assert-Status 'Unknown' }
 Test-Case 'A damaged version file is Unknown' {
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
     foreach ($bad in @('', '{ broken', '{}', '{"version":"abc","installedUtc":"x"}')) {
         Write-Text $versionFile $bad
         Assert-Status 'Unknown'
     }
 }
 Test-Case 'A damaged heartbeat is Unknown' {
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
     foreach ($bad in @('', '{ broken', '{}')) {
         Write-Text $heartbeat $bad
         Assert-Status 'Unknown'
     }
 }
 Test-Case 'A half-finished install is Unknown, and reinstalling repairs it' {
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
     Write-Text (Join-Path (Join-Path $root 'app') 'install.pending') '1.0.1'
     Assert-Status 'Unknown'
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
     Assert-Status 'NotRunning'
 }
 Test-Case 'A reused process number is not mistaken for the app' {
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
     $now = [DateTime]::UtcNow
     Write-Beat -Id $PID -Start $now.AddDays(-9) -Beat $now
     Assert-Status 'NotRunning'
 }
 Test-Case 'An old or future heartbeat is Unknown' {
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
     $start = (Get-Process -Id $PID).StartTime.ToUniversalTime()
     foreach ($minutes in @(-5, 5)) {
         Write-Beat -Id $PID -Start $start -Beat ([DateTime]::UtcNow.AddMinutes($minutes))
@@ -156,105 +156,105 @@ Test-Case 'An old or future heartbeat is Unknown' {
     }
 }
 Test-Case 'Closing the app never ends another program' {
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
     $me = Get-Process -Id $PID
     Write-Beat -Id $PID -Start $me.StartTime.ToUniversalTime() -Beat ([DateTime]::UtcNow)
-    Stop-PatchDrillApp -Root $root   # If this were wrong, the test run itself would end here.
+    Stop-PatchFireDrillApp -Root $root   # If this were wrong, the test run itself would end here.
     Assert-Status 'NotRunning'
 }
-Test-Case 'Folders PatchDrill did not create are left alone' {
+Test-Case 'Folders PatchFireDrill did not create are left alone' {
     [void](New-Item -ItemType Directory -Path $root)
     $file = Join-Path $root 'keep.txt'
     Write-Text $file 'mine'
-    Assert-Throws { Install-PatchDrillApp -Version 1.0.0 -Root $root } '*not created by PatchDrill*'
-    Assert-Throws { Remove-PatchDrill -Root $root } '*not created by PatchDrill*'
+    Assert-Throws { Install-PatchFireDrillApp -Version 1.0.0 -Root $root } '*not created by PatchFireDrill*'
+    Assert-Throws { Remove-PatchFireDrill -Root $root } '*not created by PatchFireDrill*'
     Assert-Equal ([IO.File]::ReadAllText($file)) 'mine' 'File'
 }
 Test-Case 'A whole drive is refused' {
-    Assert-Throws { Install-PatchDrillApp -Version 1.0.0 -Root ([IO.Path]::GetPathRoot($root)) } '*whole drive*'
+    Assert-Throws { Install-PatchFireDrillApp -Version 1.0.0 -Root ([IO.Path]::GetPathRoot($root)) } '*whole drive*'
 }
 Test-Case 'Cleanup closes the app, leaves nothing and can run twice' {
     Start-TestDrill
     $id = [int](Read-Beat).processId
-    Remove-PatchDrill -Root $root
+    Remove-PatchFireDrill -Root $root
     Assert-Equal (Test-Path -LiteralPath $root) $false 'Folder still there'
     Assert-Equal ($null -eq (Get-Process -Id $id -ErrorAction SilentlyContinue)) $true 'App closed'
-    Remove-PatchDrill -Root $root
+    Remove-PatchFireDrill -Root $root
 }
 Test-Case 'Cleanup keeps files it does not know' {
-    [void](Install-PatchDrillApp -Version 1.0.0 -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $root)
     $file = Join-Path $root 'notes.txt'
     Write-Text $file 'mine'
-    Remove-PatchDrill -Root $root -WarningAction SilentlyContinue
+    Remove-PatchFireDrill -Root $root -WarningAction SilentlyContinue
     Assert-Equal (Test-Path -LiteralPath $file) $true 'File kept'
 }
 
 # Phase 2: the drill clock
 
 Test-Case 'A drill needs the old version installed and running' {
-    [void](Install-PatchDrillApp -Version 1.0.0 -Root $root)
-    Assert-Throws { Start-PatchDrill -Root $root } '*must begin with version 1.0.0*'
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
-    [void](Start-PatchDrillApp -Root $root)
-    Assert-Throws { Start-PatchDrill -Root $root } '*must begin with version 1.0.0*'
+    [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $root)
+    Assert-Throws { Start-PatchFireDrill -Root $root } '*must begin with version 1.0.0*'
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
+    [void](Start-PatchFireDrillApp -Root $root)
+    Assert-Throws { Start-PatchFireDrill -Root $root } '*must begin with version 1.0.0*'
 }
 Test-Case 'A full drill records all five stages in order' {
     Start-TestDrill
-    [void](Add-PatchDrillEvent -Name Noticed -Root $root)
-    [void](Add-PatchDrillEvent -Name Approved -Root $root)
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
-    $middle = Update-PatchDrill -Root $root
+    [void](Add-PatchFireDrillEvent -Name Noticed -Root $root)
+    [void](Add-PatchFireDrillEvent -Name Approved -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
+    $middle = Update-PatchFireDrill -Root $root
     Assert-Equal $middle.IsComplete $false 'Complete before restart'
     Assert-Equal ($null -eq $middle.TotalMinutes) $true 'Total blank before restart'
-    [void](Restart-PatchDrillApp -Root $root)
-    $end = Update-PatchDrill -Root $root
+    [void](Restart-PatchFireDrillApp -Root $root)
+    $end = Update-PatchFireDrill -Root $root
     Assert-Equal $end.IsComplete $true 'Complete'
     Assert-Equal ((@($end.Timeline) | ForEach-Object { $_.Stage }) -join ',') 'Started,Noticed,Approved,Installed,Active' 'Stages'
     Assert-Equal @($end.Warnings).Count 0 'Warnings'
 }
 Test-Case 'Checking late does not change the measured times' {
     Start-TestDrill
-    [void](Install-PatchDrillApp -Version 1.0.1 -Root $root)
-    [void](Restart-PatchDrillApp -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
+    [void](Restart-PatchFireDrillApp -Root $root)
     $real = [string](Read-Beat | ForEach-Object {
         if ($_.processStartUtc -is [DateTime]) { $_.processStartUtc.ToString('o', $culture) } else { $_.processStartUtc } })
     Start-Sleep -Seconds 3
-    $first = Update-PatchDrill -Root $root
+    $first = Update-PatchFireDrill -Root $root
     Assert-Equal @($first.Timeline)[-1].Utc $real 'Active time'
-    [void](Restart-PatchDrillApp -Root $root)
-    $second = Update-PatchDrill -Root $root
+    [void](Restart-PatchFireDrillApp -Root $root)
+    $second = Update-PatchFireDrill -Root $root
     Assert-Equal @($second.Timeline)[-1].Utc $real 'Active time after another restart'
 }
 Test-Case 'Totals match a hand calculation' {
-    [void](Install-PatchDrillApp -Version 1.0.0 -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $root)
     Write-Text $drillFile '{"schemaVersion":1,"drillId":"11111111-1111-1111-1111-111111111111","title":"t","computerName":"PC","fixedVersion":"1.0.1","events":[{"name":"Started","utc":"2026-01-05T14:00:00.0000000Z"},{"name":"Noticed","utc":"2026-01-05T14:45:00.0000000Z"},{"name":"Approved","utc":"2026-01-05T16:00:00.0000000Z"},{"name":"Installed","utc":"2026-01-05T20:30:00.0000000Z"},{"name":"Active","utc":"2026-01-06T14:30:00.0000000Z"}]}'
-    $d = Get-PatchDrill -Root $root
+    $d = Get-PatchFireDrill -Root $root
     Assert-Equal ((@($d.Timeline) | ForEach-Object { $_.MinutesInStep }) -join ',') '0,45,75,270,1080' 'Steps'
     Assert-Equal $d.TotalMinutes 1470 'Total'
 }
 Test-Case 'Times that run backwards are flagged, not hidden' {
-    [void](Install-PatchDrillApp -Version 1.0.0 -Root $root)
+    [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $root)
     Write-Text $drillFile '{"schemaVersion":1,"drillId":"11111111-1111-1111-1111-111111111111","title":"t","computerName":"PC","fixedVersion":"1.0.1","events":[{"name":"Started","utc":"2026-01-05T14:00:00.0000000Z"},{"name":"Active","utc":"2026-01-05T13:00:00.0000000Z"}]}'
-    $d = Get-PatchDrill -Root $root
+    $d = Get-PatchFireDrill -Root $root
     Assert-Equal $d.IsComplete $false 'Complete'
     Assert-Equal @($d.Warnings).Count 1 'Warnings'
 }
 Test-Case 'Bad event times and repeats are refused' {
     Start-TestDrill
-    Assert-Throws { Add-PatchDrillEvent -Name Noticed -At (Get-Date).AddHours(1) -Root $root } '*in the future*'
-    Assert-Throws { Add-PatchDrillEvent -Name Noticed -At (Get-Date).AddHours(-1) -Root $root } '*out of order*'
-    [void](Add-PatchDrillEvent -Name Approved -Root $root)
+    Assert-Throws { Add-PatchFireDrillEvent -Name Noticed -At (Get-Date).AddHours(1) -Root $root } '*in the future*'
+    Assert-Throws { Add-PatchFireDrillEvent -Name Noticed -At (Get-Date).AddHours(-1) -Root $root } '*out of order*'
+    [void](Add-PatchFireDrillEvent -Name Approved -Root $root)
     Start-Sleep -Milliseconds 50
-    Assert-Throws { Add-PatchDrillEvent -Name Noticed -Root $root } '*out of order*'
-    Assert-Throws { Add-PatchDrillEvent -Name Approved -Root $root } '*already logged*'
+    Assert-Throws { Add-PatchFireDrillEvent -Name Noticed -Root $root } '*out of order*'
+    Assert-Throws { Add-PatchFireDrillEvent -Name Approved -Root $root } '*already logged*'
 }
 Test-Case 'A second drill cannot overwrite the first' {
     Start-TestDrill
-    Assert-Throws { Start-PatchDrill -Root $root } '*already exists*'
+    Assert-Throws { Start-PatchFireDrill -Root $root } '*already exists*'
 }
 Test-Case 'The advisory is clearly marked as a drill' {
     Start-TestDrill
-    $lines = @([IO.File]::ReadAllLines((Get-PatchDrill -Root $root).AdvisoryPath))
+    $lines = @([IO.File]::ReadAllLines((Get-PatchFireDrill -Root $root).AdvisoryPath))
     Assert-Equal ($lines[0] -like '*DRILL - THIS IS NOT A REAL SECURITY ALERT*') $true 'First line'
     Assert-Equal ($lines[-1] -like '*DRILL - THIS IS NOT A REAL SECURITY ALERT*') $true 'Last line'
 }
@@ -262,15 +262,15 @@ Test-Case 'A damaged drill record gives a clear error' {
     Start-TestDrill
     foreach ($bad in @('', '{ broken', '{}', '{"schemaVersion":1,"events":[]}')) {
         Write-Text $drillFile $bad
-        Assert-Throws { Get-PatchDrill -Root $root } '*damaged*'
+        Assert-Throws { Get-PatchFireDrill -Root $root } '*damaged*'
     }
 }
 Test-Case 'The drill survives closing PowerShell' {
     Start-TestDrill
     $shell = (Get-Process -Id $PID).Path
-    $code  = "Import-Module '{0}'; (Get-PatchDrill -Root '{1}').DrillId" -f $manifest.Replace("'", "''"), $root.Replace("'", "''")
+    $code  = "Import-Module '{0}'; (Get-PatchFireDrill -Root '{1}').DrillId" -f $manifest.Replace("'", "''"), $root.Replace("'", "''")
     $other = & $shell -NoProfile -Command $code
-    Assert-Equal ([string]$other).Trim() (Get-PatchDrill -Root $root).DrillId 'Drill ID'
+    Assert-Equal ([string]$other).Trim() (Get-PatchFireDrill -Root $root).DrillId 'Drill ID'
 }
 
 # Phase 3: results and the report
@@ -303,25 +303,25 @@ function Test-Report {
 Test-Report 'A real drill exports a result and builds a report' {
     $drillRoot = Join-Path $root 'drill app'
     try {
-        [void](Install-PatchDrillApp -Version 1.0.0 -Root $drillRoot)
-        [void](Start-PatchDrillApp -Root $drillRoot)
-        [void](Start-PatchDrill -Root $drillRoot)
-        [void](Install-PatchDrillApp -Version 1.0.1 -Root $drillRoot)
-        [void](Export-PatchDrillResult -Path $results -Root $drillRoot)
-        $before = New-PatchDrillReport -ResultsPath $results -OutputPath $page
+        [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $drillRoot)
+        [void](Start-PatchFireDrillApp -Root $drillRoot)
+        [void](Start-PatchFireDrill -Root $drillRoot)
+        [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $drillRoot)
+        [void](Export-PatchFireDrillResult -Path $results -Root $drillRoot)
+        $before = New-PatchFireDrillReport -ResultsPath $results -OutputPath $page
         Assert-Equal $before.FixedCount 0 'Fixed before restart'
-        [void](Restart-PatchDrillApp -Root $drillRoot)
-        [void](Export-PatchDrillResult -Path $results -Root $drillRoot)
-        $after = New-PatchDrillReport -ResultsPath $results -OutputPath $page -Force
+        [void](Restart-PatchFireDrillApp -Root $drillRoot)
+        [void](Export-PatchFireDrillResult -Path $results -Root $drillRoot)
+        $after = New-PatchFireDrillReport -ResultsPath $results -OutputPath $page -Force
         Assert-Equal $after.AllFixed $true 'All fixed after restart'
-        Assert-Equal $after.LongestMinutes (Get-PatchDrill -Root $drillRoot).TotalMinutes 'Total'
+        Assert-Equal $after.LongestMinutes (Get-PatchFireDrill -Root $drillRoot).TotalMinutes 'Total'
     }
-    finally { Remove-PatchDrill -Root $drillRoot }
+    finally { Remove-PatchFireDrill -Root $drillRoot }
 }
 Test-Report 'Report totals match a hand calculation' {
     Write-Result 'PC-1' @(30, 90, 240, 300)
     Write-Result 'PC-2' @(60, 120, 180, 1500)
-    $r = New-PatchDrillReport -ResultsPath $results -OutputPath $page
+    $r = New-PatchFireDrillReport -ResultsPath $results -OutputPath $page
     Assert-Equal $r.AllFixed $true 'AllFixed'
     Assert-Equal $r.LongestMinutes 1500 'Longest'
     Assert-Equal $r.SlowestStep 'Restarting' 'Slowest step'
@@ -337,7 +337,7 @@ Test-Report 'Only Active PCs count as fixed' {
     Write-Result 'PC-3' @(1, 2, 3) -Status 'InstalledNotActive'
     Write-Result 'PC-4' @(1) -Status 'Vulnerable'
     Write-Result 'PC-5' @(1, 2, 3) -Status 'Active'    # Says Active, but has no Active time.
-    $r = New-PatchDrillReport -ResultsPath $results -OutputPath $page
+    $r = New-PatchFireDrillReport -ResultsPath $results -OutputPath $page
     Assert-Equal $r.PcCount 5 'PCs'
     Assert-Equal $r.FixedCount 1 'Fixed'
     Assert-Equal $r.AllFixed $false 'AllFixed'
@@ -349,13 +349,13 @@ Test-Report 'Missing, old, future, repeated and damaged results are never fixed'
     Write-Result 'TWICE' @(1, 2, 3, 4) -File 'TWICE-copy'
     Write-Text (Join-Path $results 'BROKEN.json') '{ broken'
     Write-Text (Join-Path $results 'EMPTY.json') ''
-    $r = New-PatchDrillReport -ResultsPath $results -OutputPath $page -ExpectedComputer 'OLD', 'GONE'
+    $r = New-PatchFireDrillReport -ResultsPath $results -OutputPath $page -ExpectedComputer 'OLD', 'GONE'
     Assert-Equal $r.PcCount 6 'PCs'
     Assert-Equal $r.FixedCount 0 'Fixed'
 }
 Test-Report 'Names and titles cannot add code to the report' {
     Write-Result '<script>alert(1)</script>' @(1, 2, 3, 4) -File 'PC' -Title '<img src=x onerror=alert(1)>'
-    [void](New-PatchDrillReport -ResultsPath $results -OutputPath $page -ExpectedComputer '"><b>x')
+    [void](New-PatchFireDrillReport -ResultsPath $results -OutputPath $page -ExpectedComputer '"><b>x')
     $text = [IO.File]::ReadAllText($page)
     if ($text -match '<script|<img|<b>') { throw 'The report contains unescaped HTML.' }
     if (-not $text.Contains('&lt;script&gt;')) { throw 'The PC name is missing.' }
@@ -364,12 +364,12 @@ Test-Report 'Names and titles cannot add code to the report' {
 Test-Report 'The report will not overwrite a file unless told to' {
     Write-Result 'PC-1' @(1, 2, 3, 4)
     Write-Text $page 'mine'
-    Assert-Throws { New-PatchDrillReport -ResultsPath $results -OutputPath $page } '*already exists*'
+    Assert-Throws { New-PatchFireDrillReport -ResultsPath $results -OutputPath $page } '*already exists*'
     Assert-Equal ([IO.File]::ReadAllText($page)) 'mine' 'File'
 }
 Test-Report 'An empty or missing results folder gives a clear error' {
-    Assert-Throws { New-PatchDrillReport -ResultsPath $results -OutputPath $page } '*no results*'
-    Assert-Throws { New-PatchDrillReport -ResultsPath (Join-Path $root 'nope') -OutputPath $page } '*does not exist*'
+    Assert-Throws { New-PatchFireDrillReport -ResultsPath $results -OutputPath $page } '*no results*'
+    Assert-Throws { New-PatchFireDrillReport -ResultsPath (Join-Path $root 'nope') -OutputPath $page } '*does not exist*'
 }
 Test-Report 'Numbers use the same format in every language' {
     $thread = [Threading.Thread]::CurrentThread
@@ -377,7 +377,7 @@ Test-Report 'Numbers use the same format in every language' {
     try {
         $thread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('de-DE')
         Write-Result 'PC-1' @(10, 11, 12, 15)
-        [void](New-PatchDrillReport -ResultsPath $results -OutputPath $page)
+        [void](New-PatchFireDrillReport -ResultsPath $results -OutputPath $page)
     }
     finally { $thread.CurrentCulture = $old }
     if ([IO.File]::ReadAllText($page) -match 'width:\d+,\d') { throw 'A bar width uses a comma.' }
@@ -386,7 +386,7 @@ Test-Case 'The demo runs and cleans up after itself' {
     $page = Join-Path $root 'demo report.html'
     & (Join-Path (Join-Path $project 'examples') 'Invoke-Demo.ps1') -PauseSeconds 0 -ReportPath $page 6>$null | Out-Null
     Assert-Equal (Test-Path -LiteralPath $page) $true 'Report'
-    $left = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PatchDrill-Demo'
+    $left = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PatchFireDrill-Demo'
     Assert-Equal (Test-Path -LiteralPath $left) $false 'Demo folder still there'
 }
 

@@ -1,8 +1,8 @@
-# PatchDrill
+# PatchFireDrill
 
 **Measures how long a fix takes to become active on a Windows PC, not just installed.**
 
-Patch tools often report a fix as done once it is installed. A program that was already open can keep running the old version until it restarts. PatchDrill runs a safe practice exercise that measures that gap and shows which step took the most time.
+Patch tools often report a fix as done once it is installed. A program that was already open can keep running the old version until it restarts. PatchFireDrill runs a safe practice exercise that measures that gap and shows which step took the most time.
 
 ![Sample report with made-up PCs](docs/sample-report.png)
 
@@ -31,20 +31,20 @@ If you downloaded a zip, also run `Get-ChildItem -Recurse | Unblock-File` in thi
 ## Run a drill yourself
 
 ```powershell
-Import-Module .\src\PatchDrill.psd1
+Import-Module .\src\PatchFireDrill.psd1
 
-Install-PatchDrillApp -Version 1.0.0     # the "vulnerable" version
-Start-PatchDrillApp
-Start-PatchDrill                         # writes the advisory and starts the clock
+Install-PatchFireDrillApp -Version 1.0.0     # the "vulnerable" version
+Start-PatchFireDrillApp
+Start-PatchFireDrill                         # writes the advisory and starts the clock
 
-Add-PatchDrillEvent -Name Noticed        # someone saw the advisory
-Add-PatchDrillEvent -Name Approved       # the fix was approved
-Install-PatchDrillApp -Version 1.0.1     # the fix is installed, but not active
-Restart-PatchDrillApp                    # now it is active
+Add-PatchFireDrillEvent -Name Noticed        # someone saw the advisory
+Add-PatchFireDrillEvent -Name Approved       # the fix was approved
+Install-PatchFireDrillApp -Version 1.0.1     # the fix is installed, but not active
+Restart-PatchFireDrillApp                    # now it is active
 
-Export-PatchDrillResult -Path .\results
-New-PatchDrillReport -ResultsPath .\results -OutputPath .\report.html
-Remove-PatchDrill
+Export-PatchFireDrillResult -Path .\results
+New-PatchFireDrillReport -ResultsPath .\results -OutputPath .\report.html
+Remove-PatchFireDrill
 ```
 
 To report on several PCs, copy each PC's result file into one folder. Use `-ExpectedComputer` to list PCs that should have reported.

@@ -8,11 +8,11 @@ Include the version, your Windows and PowerShell versions, and the steps to repr
 
 This is a spare-time project, so response times vary. Only the latest version gets fixes.
 
-## What PatchDrill does on a PC
+## What PatchFireDrill does on a PC
 
 - Runs as the current user. It never asks for admin rights.
 - Makes no network connections.
-- Writes to `%LOCALAPPDATA%\PatchDrill` and to output paths you choose.
+- Writes to `%LOCALAPPDATA%\PatchFireDrill` and to output paths you choose.
 - Deletes only files it created, in a folder it marked.
 - Ends a process only if its number, start time and program name match the test app.
 

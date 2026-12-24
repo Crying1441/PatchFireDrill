@@ -3,11 +3,11 @@
     Builds a sample report from five made-up PCs. No drill is run.
 #>
 [CmdletBinding()]
-param([string]$ReportPath = (Join-Path ([IO.Path]::GetTempPath()) 'PatchDrill-sample-report.html'))
+param([string]$ReportPath = (Join-Path ([IO.Path]::GetTempPath()) 'PatchFireDrill-sample-report.html'))
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'src') 'PatchDrill.psd1') -Force
-$folder  = Join-Path ([IO.Path]::GetTempPath()) ('PatchDrill-sample-' + [Guid]::NewGuid().ToString('N'))
+Import-Module (Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'src') 'PatchFireDrill.psd1') -Force
+$folder  = Join-Path ([IO.Path]::GetTempPath()) ('PatchFireDrill-sample-' + [Guid]::NewGuid().ToString('N'))
 $culture = [Globalization.CultureInfo]::InvariantCulture
 $begin   = [DateTime]::UtcNow.AddDays(-3)
 $stages  = @('Noticed', 'Approved', 'Installed', 'Active')
@@ -31,6 +31,6 @@ try {
         } | ConvertTo-Json -Depth 5
         [IO.File]::WriteAllText((Join-Path $folder "$($sample.Pc).json"), $json)
     }
-    New-PatchDrillReport -ResultsPath $folder -OutputPath $ReportPath -ExpectedComputer 'SAMPLE-PC-05' -Force
+    New-PatchFireDrillReport -ResultsPath $folder -OutputPath $ReportPath -ExpectedComputer 'SAMPLE-PC-05' -Force
 }
 finally { if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force } }

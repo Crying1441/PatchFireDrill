@@ -2,7 +2,7 @@
 
 | Used for | Dependency | Source |
 | --- | --- | --- |
-| Running PatchDrill | None beyond Windows PowerShell 5.1 | Included with Windows |
+| Running PatchFireDrill | None beyond Windows PowerShell 5.1 | Included with Windows |
 | Running the tests | None | `tests/Run-Tests.ps1` is self-contained |
 | Automatic tests on GitHub | No third-party actions | Uses git and PowerShell on GitHub's Windows runner |
 

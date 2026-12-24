@@ -1,4 +1,4 @@
-# PatchDrill: measures how long a fix takes to become ACTIVE, not just installed.
+# PatchFireDrill: measures how long a fix takes to become ACTIVE, not just installed.
 # Works with Windows PowerShell 5.1. No network access, admin rights or dependencies.
 
 Set-StrictMode -Version 2.0
@@ -14,7 +14,7 @@ $script:Utf8              = New-Object System.Text.UTF8Encoding($false)
 #region Private helpers
 
 function Get-DefaultRoot {
-    Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PatchDrill'
+    Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PatchFireDrill'
 }
 
 function Get-DrillPath {
@@ -28,7 +28,7 @@ function Get-DrillPath {
     $app = Join-Path $full 'app'; $state = Join-Path $full 'state'; $drill = Join-Path $full 'drill'
     [pscustomobject]@{
         Root = $full; App = $app; State = $state; Drill = $drill
-        Marker    = Join-Path $full '.patchdrill-root'
+        Marker    = Join-Path $full '.patchfiredrill-root'
         AppScript = Join-Path $app 'DrillApp.ps1'
         Version   = Join-Path $app 'version.json'
         Pending   = Join-Path $app 'install.pending'
@@ -47,17 +47,17 @@ function Assert-NotLink {
         if (Test-Path -LiteralPath $item) {
             $attributes = (Get-Item -LiteralPath $item -Force).Attributes
             if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
-                throw "'$item' is a link to another place. PatchDrill will not use it."
+                throw "'$item' is a link to another place. PatchFireDrill will not use it."
             }
         }
     }
 }
 
 function Assert-DrillRoot {
-    # PatchDrill only touches folders that it created and marked.
+    # PatchFireDrill only touches folders that it created and marked.
     param($Paths)
     if (-not (Test-Path -LiteralPath $Paths.Marker -PathType Leaf)) {
-        throw "'$($Paths.Root)' was not created by PatchDrill, so it was left alone."
+        throw "'$($Paths.Root)' was not created by PatchFireDrill, so it was left alone."
     }
     Assert-NotLink -Path @($Paths.Root, $Paths.App, $Paths.State, $Paths.Drill)
 }
@@ -72,7 +72,7 @@ function Initialize-DrillRoot {
         [void][IO.Directory]::CreateDirectory($folder)
     }
     if (-not (Test-Path -LiteralPath $Paths.Marker)) {
-        [IO.File]::WriteAllText($Paths.Marker, 'Created by PatchDrill. Remove with Remove-PatchDrill.', $script:Utf8)
+        [IO.File]::WriteAllText($Paths.Marker, 'Created by PatchFireDrill. Remove with Remove-PatchFireDrill.', $script:Utf8)
     }
     Assert-DrillRoot $Paths
 }
@@ -178,7 +178,7 @@ function ConvertTo-Drill {
 
 function Read-Drill {
     param($Paths)
-    if (-not (Test-Path -LiteralPath $Paths.DrillFile)) { throw 'No drill has been started. Run Start-PatchDrill first.' }
+    if (-not (Test-Path -LiteralPath $Paths.DrillFile)) { throw 'No drill has been started. Run Start-PatchFireDrill first.' }
     Assert-DrillRoot $Paths
     try { ConvertTo-Drill (Read-JsonFile $Paths.DrillFile) }
     catch { throw "The drill record is damaged and can't be trusted: $($_.Exception.Message)" }
@@ -234,7 +234,7 @@ function Measure-Drill {
 #endregion
 #region Test app (Phase 1)
 
-function Install-PatchDrillApp {
+function Install-PatchFireDrillApp {
     <#
     .SYNOPSIS
         Installs a version of the harmless test app: 1.0.0 (vulnerable) or 1.0.1 (fixed).
@@ -259,10 +259,10 @@ function Install-PatchDrillApp {
         [IO.File]::WriteAllText($paths.Version, $json, $script:Utf8)
         [IO.File]::Delete($paths.Pending)
     }
-    Get-PatchDrillStatus -Root $paths.Root
+    Get-PatchFireDrillStatus -Root $paths.Root
 }
 
-function Start-PatchDrillApp {
+function Start-PatchFireDrillApp {
     <#
     .SYNOPSIS
         Opens the test app in a visible window.
@@ -272,10 +272,10 @@ function Start-PatchDrillApp {
     $paths = Get-DrillPath $Root
     Assert-DrillRoot $paths
     $installed = Get-InstalledState $paths
-    if (-not $installed.Ok) { throw "$($installed.Detail) Run Install-PatchDrillApp first." }
+    if (-not $installed.Ok) { throw "$($installed.Detail) Run Install-PatchFireDrillApp first." }
 
     $running = Get-RunningState $paths
-    if ($null -ne $running.Process) { return (Get-PatchDrillStatus -Root $paths.Root) }
+    if ($null -ne $running.Process) { return (Get-PatchFireDrillStatus -Root $paths.Root) }
 
     foreach ($old in @($paths.Heartbeat, $paths.HeartTemp, $paths.Stop)) {
         if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force }
@@ -292,14 +292,14 @@ function Start-PatchDrillApp {
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     while ([DateTime]::UtcNow -lt $deadline) {
         $running = Get-RunningState $paths
-        if ($running.State -eq 'Running') { return (Get-PatchDrillStatus -Root $paths.Root) }
+        if ($running.State -eq 'Running') { return (Get-PatchFireDrillStatus -Root $paths.Root) }
         if ($process.HasExited) { break }
         Start-Sleep -Milliseconds 250
     }
     throw 'The test app did not start. See "If scripts are blocked" in README.md.'
 }
 
-function Stop-PatchDrillApp {
+function Stop-PatchFireDrillApp {
     <#
     .SYNOPSIS
         Closes the test app. Asks it to exit first, and only ends it by force if it does not.
@@ -328,18 +328,18 @@ function Stop-PatchDrillApp {
     }
 }
 
-function Restart-PatchDrillApp {
+function Restart-PatchFireDrillApp {
     <#
     .SYNOPSIS
         Closes and reopens the test app so it loads the installed version.
     #>
     [CmdletBinding()]
     param([string]$Root = (Get-DefaultRoot))
-    Stop-PatchDrillApp -Root $Root
-    Start-PatchDrillApp -Root $Root
+    Stop-PatchFireDrillApp -Root $Root
+    Start-PatchFireDrillApp -Root $Root
 }
 
-function Get-PatchDrillStatus {
+function Get-PatchFireDrillStatus {
     <#
     .SYNOPSIS
         Reports whether the fix is installed AND running.
@@ -381,24 +381,24 @@ function Get-PatchDrillStatus {
 #endregion
 #region Drill clock (Phase 2)
 
-function Start-PatchDrill {
+function Start-PatchFireDrill {
     <#
     .SYNOPSIS
         Writes a clearly marked drill advisory and starts the clock.
     #>
     [CmdletBinding()]
     param(
-        [ValidateLength(1, 100)][string]$Title = 'Critical update for the PatchDrill test app',
+        [ValidateLength(1, 100)][string]$Title = 'Critical update for the PatchFireDrill test app',
         [string]$Root = (Get-DefaultRoot)
     )
     $paths = Get-DrillPath $Root
     Assert-DrillRoot $paths
     if (Test-Path -LiteralPath $paths.DrillFile) {
-        throw 'A drill record already exists. Save the results you need, then run Remove-PatchDrill.'
+        throw 'A drill record already exists. Save the results you need, then run Remove-PatchFireDrill.'
     }
-    $status = Get-PatchDrillStatus -Root $paths.Root
+    $status = Get-PatchFireDrillStatus -Root $paths.Root
     if ($status.Status -ne 'Vulnerable' -or $status.RunningVersion -ne $script:VulnerableVersion) {
-        throw 'A drill must begin with version 1.0.0 installed and running. Run Install-PatchDrillApp -Version 1.0.0, then Start-PatchDrillApp.'
+        throw 'A drill must begin with version 1.0.0 installed and running. Run Install-PatchFireDrillApp -Version 1.0.0, then Start-PatchFireDrillApp.'
     }
 
     $now   = [DateTime]::UtcNow
@@ -412,18 +412,18 @@ function Start-PatchDrill {
         "Title:     $Title"
         "Drill ID:  $($drill.drillId)"
         "Issued:    $($now.ToString('yyyy-MM-dd HH:mm:ss', $script:Culture)) UTC"
-        "Affected:  PatchDrill test app $script:VulnerableVersion"
-        "Fixed in:  PatchDrill test app $script:FixedVersion", ''
+        "Affected:  PatchFireDrill test app $script:VulnerableVersion"
+        "Fixed in:  PatchFireDrill test app $script:FixedVersion", ''
         'Action: handle this through your normal patch process.'
         'The drill ends when the fixed version is running, not when it is installed.', ''
         '*** DRILL - THIS IS NOT A REAL SECURITY ALERT - DRILL ***'
     ) -join "`r`n"
     [IO.File]::WriteAllText($paths.Advisory, $advisory, $script:Utf8)
     Save-Drill $paths $drill
-    Get-PatchDrill -Root $paths.Root
+    Get-PatchFireDrill -Root $paths.Root
 }
 
-function Add-PatchDrillEvent {
+function Add-PatchFireDrillEvent {
     <#
     .SYNOPSIS
         Logs when the advisory was noticed or the fix was approved.
@@ -451,10 +451,10 @@ function Add-PatchDrillEvent {
     }
     $drill.events = @($drill.events) + [pscustomobject]@{ name = $Name; utc = $utc }
     Save-Drill $paths $drill
-    Get-PatchDrill -Root $paths.Root
+    Get-PatchFireDrill -Root $paths.Root
 }
 
-function Update-PatchDrill {
+function Update-PatchFireDrill {
     <#
     .SYNOPSIS
         Checks this PC and records when the fix was installed and became active.
@@ -465,7 +465,7 @@ function Update-PatchDrill {
     param([string]$Root = (Get-DefaultRoot))
     $paths     = Get-DrillPath $Root
     $drill     = Read-Drill $paths
-    $status    = Get-PatchDrillStatus -Root $paths.Root
+    $status    = Get-PatchFireDrillStatus -Root $paths.Root
     $installed = Get-InstalledState $paths
     $changed   = $false
 
@@ -481,10 +481,10 @@ function Update-PatchDrill {
         }
     }
     if ($changed) { Save-Drill $paths $drill }
-    Get-PatchDrill -Root $paths.Root
+    Get-PatchFireDrill -Root $paths.Root
 }
 
-function Get-PatchDrill {
+function Get-PatchFireDrill {
     <#
     .SYNOPSIS
         Shows the drill timeline. TotalMinutes stays blank until the fix is active.
@@ -502,10 +502,10 @@ function Get-PatchDrill {
     }
 }
 
-function Remove-PatchDrill {
+function Remove-PatchFireDrill {
     <#
     .SYNOPSIS
-        Closes the test app and removes everything PatchDrill added.
+        Closes the test app and removes everything PatchFireDrill added.
     .DESCRIPTION
         Deletes only files it knows about, in a folder it created. Safe to run twice.
     #>
@@ -514,9 +514,9 @@ function Remove-PatchDrill {
     $paths = Get-DrillPath $Root
     if (-not (Test-Path -LiteralPath $paths.Root)) { Write-Verbose 'Nothing to remove.'; return }
     Assert-DrillRoot $paths
-    if (-not $PSCmdlet.ShouldProcess($paths.Root, 'Remove PatchDrill files')) { return }
+    if (-not $PSCmdlet.ShouldProcess($paths.Root, 'Remove PatchFireDrill files')) { return }
 
-    Stop-PatchDrillApp -Root $paths.Root
+    Stop-PatchFireDrillApp -Root $paths.Root
     $files = @($paths.AppScript, $paths.Version, $paths.Pending, $paths.Heartbeat, $paths.HeartTemp,
         $paths.Stop, $paths.DrillFile, $paths.DrillTemp, $paths.Advisory)
     foreach ($file in $files) {
@@ -528,9 +528,9 @@ function Remove-PatchDrill {
         }
     }
     # The marker goes last, so a cleanup that stops halfway can be run again.
-    $left = @(Get-ChildItem -LiteralPath $paths.Root -Force | Where-Object { $_.Name -ne '.patchdrill-root' })
+    $left = @(Get-ChildItem -LiteralPath $paths.Root -Force | Where-Object { $_.Name -ne '.patchfiredrill-root' })
     if ($left.Count -gt 0) {
-        Write-Warning "Kept '$($paths.Root)' because it holds files PatchDrill did not create."
+        Write-Warning "Kept '$($paths.Root)' because it holds files PatchFireDrill did not create."
         return
     }
     [IO.File]::Delete($paths.Marker)
@@ -541,12 +541,12 @@ function Remove-PatchDrill {
 
 #region Report (Phase 3)
 
-function Export-PatchDrillResult {
+function Export-PatchFireDrillResult {
     <#
     .SYNOPSIS
         Saves this PC's drill result as one JSON file, named after the PC.
     .PARAMETER Path
-        The folder that collects results. It is not removed by Remove-PatchDrill.
+        The folder that collects results. It is not removed by Remove-PatchFireDrill.
     #>
     [CmdletBinding()]
     param(
@@ -554,9 +554,9 @@ function Export-PatchDrillResult {
         [string]$Root = (Get-DefaultRoot)
     )
     $paths = Get-DrillPath $Root
-    [void](Update-PatchDrill -Root $paths.Root)
+    [void](Update-PatchFireDrill -Root $paths.Root)
     $drill  = Read-Drill $paths
-    $status = Get-PatchDrillStatus -Root $paths.Root
+    $status = Get-PatchFireDrillStatus -Root $paths.Root
     $folder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
     [void][IO.Directory]::CreateDirectory($folder)
     $json = [ordered]@{
@@ -621,7 +621,7 @@ function Format-Duration {
 
 function ConvertTo-SafeHtml { param($Text) [Net.WebUtility]::HtmlEncode([string]$Text) }
 
-function New-PatchDrillReport {
+function New-PatchFireDrillReport {
     <#
     .SYNOPSIS
         Builds a one-page HTML report from a folder of drill results.
@@ -726,7 +726,7 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #d8dee6;vertical-
             (ConvertTo-SafeHtml $pc.ComputerName), $class, $names[$pc.Status], $time, (ConvertTo-SafeHtml $notes)))
     }
     [void]$html.AppendLine('</table><p class="muted">Only "Active" counts as fixed. Closed, unknown and missing PCs never do.</p>')
-    [void]$html.AppendLine("<p class=`"muted`">Created $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm', $script:Culture)) by PatchDrill. Times are measured on each PC from the start of its drill.</p></body></html>")
+    [void]$html.AppendLine("<p class=`"muted`">Created $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm', $script:Culture)) by PatchFireDrill. Times are measured on each PC from the start of its drill.</p></body></html>")
 
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($output))
     [IO.File]::WriteAllText($output, $html.ToString(), $script:Utf8)
@@ -739,6 +739,6 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #d8dee6;vertical-
 #endregion
 
 Export-ModuleMember -Function @(
-    'Install-PatchDrillApp', 'Start-PatchDrillApp', 'Stop-PatchDrillApp', 'Restart-PatchDrillApp',
-    'Get-PatchDrillStatus', 'Start-PatchDrill', 'Add-PatchDrillEvent', 'Update-PatchDrill',
-    'Get-PatchDrill', 'Export-PatchDrillResult', 'New-PatchDrillReport', 'Remove-PatchDrill')
+    'Install-PatchFireDrillApp', 'Start-PatchFireDrillApp', 'Stop-PatchFireDrillApp', 'Restart-PatchFireDrillApp',
+    'Get-PatchFireDrillStatus', 'Start-PatchFireDrill', 'Add-PatchFireDrillEvent', 'Update-PatchFireDrill',
+    'Get-PatchFireDrill', 'Export-PatchFireDrillResult', 'New-PatchFireDrillReport', 'Remove-PatchFireDrill')

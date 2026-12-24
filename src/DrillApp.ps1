@@ -19,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 
 $culture       = [Globalization.CultureInfo]::InvariantCulture
 $utf8          = New-Object System.Text.UTF8Encoding($false)
-$markerPath    = Join-Path $Root '.patchdrill-root'
+$markerPath    = Join-Path $Root '.patchfiredrill-root'
 $versionPath   = Join-Path (Join-Path $Root 'app') 'version.json'
 $stateDir      = Join-Path $Root 'state'
 $heartbeatPath = Join-Path $stateDir 'heartbeat.json'
