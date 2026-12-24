@@ -4,6 +4,9 @@
 
 Patch tools often report a fix as done once it is installed. A program that was already open can keep running the old version until it restarts. PatchFireDrill runs a safe practice exercise that measures that gap and shows which step took the most time.
 
+> [!NOTE]
+> **This is a personal project, not a production-ready product.** It has been tested on single Windows PCs with a practice app, but never in a real workplace. Try it on your own PC or in a lab first. [Using it in production](docs/production.md) lists what is still missing.
+
 ![Sample report with made-up PCs](docs/sample-report.png)
 
 *Sample data. These PCs are made up.*
