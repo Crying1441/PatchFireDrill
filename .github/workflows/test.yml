@@ -28,3 +28,13 @@ jobs:
       - name: Test on PowerShell 7
         shell: pwsh
         run: ./tests/Run-Tests.ps1
+      - name: Build the release package and test it
+        shell: powershell
+        run: |
+          ./tools/Build-Release.ps1 -OutputPath dist
+          $zip = Get-ChildItem dist -Filter *.zip
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath dist/unzipped
+          if (-not (Test-Path dist/unzipped/README.md)) { throw 'README.md is not at the top of the zip.' }
+          powershell -NoProfile -File dist/unzipped/tests/Run-Tests.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The packaged copy failed its tests.' }
+          Write-Host 'PACKAGE OK'

@@ -108,8 +108,10 @@ Test-Case 'An app killed without warning is NotRunning' {
     [void](Start-PatchFireDrillApp -Root $root)
     $id = [int](Read-Beat).processId
     $p = Get-Process -Id $id
+    [void]$p.Handle   # Holding this keeps the ended program listed, which once fooled the checker.
     $p.Kill(); [void]$p.WaitForExit(5000)
-    Assert-Status 'NotRunning'
+    for ($i = 0; $i -lt 10; $i++) { Assert-Status 'NotRunning' }
+    $p.Dispose()
 }
 Test-Case 'Starting twice keeps one app' {
     [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $root)

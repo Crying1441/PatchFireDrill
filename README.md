@@ -8,6 +8,20 @@ Patch tools often report a fix as done once it is installed. A program that was 
 
 *Sample data. These PCs are made up.*
 
+## Download
+
+Get the latest zip and `SHA256SUMS.txt` from the [Releases page](https://github.com/Crying1441/PatchFireDrill/releases), then check the zip before you open it:
+
+```powershell
+# This should match the value in SHA256SUMS.txt
+(Get-FileHash .\PatchFireDrill-0.1.0.zip -Algorithm SHA256).Hash
+
+# Stronger check, using the GitHub CLI: proves this repository built the file
+gh attestation verify .\PatchFireDrill-0.1.0.zip --repo Crying1441/PatchFireDrill
+```
+
+If either check fails, don't use the file.
+
 ## Try it
 
 You need Windows PowerShell 5.1, which is included with Windows 10 and 11. You don't need admin rights or an internet connection.
@@ -16,7 +30,7 @@ You need Windows PowerShell 5.1, which is included with Windows 10 and 11. You d
 .\examples\Invoke-Demo.ps1
 ```
 
-Run this in the folder that holds `README.md`. A zip from GitHub usually extracts into a folder inside another folder with the same name, so you may need the inner one.
+Run this in the folder that holds `README.md`. If you used **Code > Download ZIP** instead of a release, that may be a folder inside another folder with the same name.
 
 The demo opens a small, clearly labeled window, runs a full drill, saves a report and cleans up after itself.
 
@@ -73,7 +87,7 @@ To report on several PCs, copy each PC's result file into one folder. Use `-Expe
 - It measures a practice app, not real Windows updates.
 - It does not find vulnerabilities, deploy patches or stop attacks.
 - Results are not signed, so anyone who can edit a result file can change it.
-- It does not collect results from other PCs by itself.
+- It does not collect results from other PCs by itself. See [Using it in production](docs/production.md) for what a larger drill would need.
 
 ## Tests
 

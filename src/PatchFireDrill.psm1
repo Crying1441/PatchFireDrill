@@ -145,7 +145,12 @@ function Get-RunningState {
     # Windows reuses process numbers, so the start time must match too.
     $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
     if ($null -eq $process) { return $result }
-    try { $actualStart = $process.StartTime.ToUniversalTime() } catch { return $result }
+    try {
+        # Windows can list a program for a moment after it has ended.
+        if ($process.HasExited) { return $result }
+        $actualStart = $process.StartTime.ToUniversalTime()
+    }
+    catch { return $result }
     if ([Math]::Abs(($actualStart - $startUtc).TotalSeconds) -gt 1) { return $result }
 
     $result.Version = $version; $result.StartUtc = $startUtc; $result.Process = $process

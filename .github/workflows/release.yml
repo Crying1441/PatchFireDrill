@@ -1,0 +1,51 @@
+name: Prepare release
+# Run by hand from the Actions tab. It creates a DRAFT, which you review and publish.
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write       # create the draft release
+      id-token: write       # sign the attestation
+      attestations: write   # store the attestation
+    steps:
+      - name: Check that the repository is public
+        if: github.event.repository.visibility != 'public'
+        shell: pwsh
+        run: throw 'Make the repository public first. GitHub only offers attestations to public repositories on this plan.'
+      # Uses the runner's own git, so this workflow has no third-party actions.
+      - name: Get the code
+        shell: pwsh
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:TOKEN"))
+          Write-Host "::add-mask::$basic"
+          git init -q .
+          git -c "http.extraheader=AUTHORIZATION: basic $basic" fetch -q --depth 1 "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Could not get the code.' }
+          git checkout -q FETCH_HEAD
+      - name: Test
+        shell: powershell
+        run: ./tests/Run-Tests.ps1
+      - name: Build
+        shell: powershell
+        run: ./tools/Build-Release.ps1 -OutputPath dist
+      - name: Sign the build record
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.zip
+      - name: Create the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Import-PowerShellDataFile src/PatchFireDrill.psd1).ModuleVersion
+          $files = @(Get-ChildItem dist -File | ForEach-Object { $_.FullName })
+          gh release create "v$version" @files --repo $env:GITHUB_REPOSITORY --draft --target $env:GITHUB_SHA --title "PatchFireDrill $version" --notes-file CHANGELOG.md
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft release.' }
