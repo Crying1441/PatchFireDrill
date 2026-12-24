@@ -4,9 +4,9 @@
 
 ## How a drill could work
 
-This example uses Microsoft Configuration Manager. Another deployment tool could fill the same role.
+This example uses Microsoft Configuration Manager (SCCM). Another deployment tool could fill the same role.
 
-1. **Plan.** Get written approval. Choose 5 to 10 ordinary office PCs. Leave out servers, medical devices and anything used for patient care.
+1. **Plan.** Test on a small 5-10 computer pilot group. Leave out servers and critical devices.
 2. **Warn the right people.** Tell the help desk and your security monitoring provider the date, the PC names and what the test app looks like.
 3. **Prepare the PCs.** Deploy version 1.0.0 in the signed-in user's context, because the app and its files belong to that user. Start the app and the drill on each PC.
 4. **Send the advisory.** Put it where real advisories arrive, clearly marked as a drill.
