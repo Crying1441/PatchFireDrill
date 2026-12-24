@@ -231,6 +231,7 @@ Test-Case 'Totals match a hand calculation' {
     $d = Get-PatchFireDrill -Root $root
     Assert-Equal ((@($d.Timeline) | ForEach-Object { $_.MinutesInStep }) -join ',') '0,45,75,270,1080' 'Steps'
     Assert-Equal $d.TotalMinutes 1470 'Total'
+    Assert-Equal "$(@($d.Timeline)[1])" 'Noticed at 45 min' 'Printed step'
 }
 Test-Case 'Times that run backwards are flagged, not hidden' {
     [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $root)

@@ -223,6 +223,9 @@ function Measure-Drill {
         [pscustomobject]@{
             Stage = $stage; LocalTime = $entry.utc.ToLocalTime(); Utc = Format-UtcDate $entry.utc
             MinutesInStep = $step; MinutesFromStart = [Math]::Round(($entry.utc - $start).TotalMinutes, 2)
+        } | Add-Member -MemberType ScriptMethod -Name ToString -Force -PassThru -Value {
+            # Keeps the timeline short when PowerShell prints a whole drill.
+            '{0} at {1} min' -f $this.Stage, $this.MinutesFromStart
         }
     })
     $active = Get-DrillEvent $drill 'Active'

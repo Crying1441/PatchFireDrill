@@ -41,7 +41,7 @@ try {
 
     Write-Host ''
     Write-Host 'Timeline' -ForegroundColor Cyan
-    $result.Timeline | Format-Table Stage, LocalTime, MinutesInStep, MinutesFromStart -AutoSize | Out-Host
+    $result.Timeline | Format-Table Stage, LocalTime, MinutesInStep, MinutesFromStart -AutoSize | Out-String | Write-Host
     Write-Host "Total time until the fix was active: $($result.TotalMinutes) minutes"
     [void](Export-PatchFireDrillResult -Path $collected -Root $root)
     $report = New-PatchFireDrillReport -ResultsPath $collected -OutputPath $ReportPath -Force

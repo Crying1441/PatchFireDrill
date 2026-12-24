@@ -16,6 +16,8 @@ You need Windows PowerShell 5.1, which is included with Windows 10 and 11. You d
 .\examples\Invoke-Demo.ps1
 ```
 
+Run this in the folder that holds `README.md`. A zip from GitHub usually extracts into a folder inside another folder with the same name, so you may need the inner one.
+
 The demo opens a small, clearly labeled window, runs a full drill, saves a report and cleans up after itself.
 
 ### If scripts are blocked
