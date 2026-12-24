@@ -1,0 +1,22 @@
+# Security policy
+
+## Reporting a problem
+
+Please report security problems privately. Open this repository's **Security** tab and choose **Report a vulnerability**. Don't post details in a public issue.
+
+Include the version, your Windows and PowerShell versions, and the steps to reproduce it. Leave out real computer names, patient data and other private details.
+
+This is a spare-time project, so response times vary. Only the latest version gets fixes.
+
+## What PatchDrill does on a PC
+
+- Runs as the current user. It never asks for admin rights.
+- Makes no network connections.
+- Writes to `%LOCALAPPDATA%\PatchDrill` and to output paths you choose.
+- Deletes only files it created, in a folder it marked.
+- Ends a process only if its number, start time and program name match the test app.
+
+## Known limits
+
+- Result files are not signed. Anyone who can edit them can change a report.
+- The tool trusts the PC's clock. It flags times that run backwards, but it can't detect every wrong clock.

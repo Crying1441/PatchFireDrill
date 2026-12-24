@@ -80,3 +80,9 @@ To report on several PCs, copy each PC's result file into one folder. Use `-Expe
 ```
 
 Every push runs the tests on Windows in PowerShell 5.1 and PowerShell 7.
+
+## License
+
+[MIT](LICENSE). To report a security problem, see [SECURITY.md](SECURITY.md).
+
+Built with help from Claude, an AI assistant. Every change is tested on Windows.
