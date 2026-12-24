@@ -291,12 +291,12 @@ function Write-Result {
     } | ConvertTo-Json -Depth 5)
 }
 function Test-Report {
-    param([string]$Name, [scriptblock]$Code)
+    param([string]$Name, [scriptblock]$Body)
     Test-Case $Name {
         $results = Join-Path $root 'results'
         $page    = Join-Path $root 'report.html'
         [void][IO.Directory]::CreateDirectory($results)
-        & $Code
+        & $Body
     }
 }
 
