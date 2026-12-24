@@ -8,7 +8,7 @@
     FunctionsToExport = @(
         'Install-PatchDrillApp', 'Start-PatchDrillApp', 'Stop-PatchDrillApp', 'Restart-PatchDrillApp',
         'Get-PatchDrillStatus', 'Start-PatchDrill', 'Add-PatchDrillEvent', 'Update-PatchDrill',
-        'Get-PatchDrill', 'Remove-PatchDrill'
+        'Get-PatchDrill', 'Export-PatchDrillResult', 'New-PatchDrillReport', 'Remove-PatchDrill'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

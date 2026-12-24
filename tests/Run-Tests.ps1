@@ -273,6 +273,123 @@ Test-Case 'The drill survives closing PowerShell' {
     Assert-Equal ([string]$other).Trim() (Get-PatchDrill -Root $root).DrillId 'Drill ID'
 }
 
+# Phase 3: results and the report
+
+function Write-Result {
+    # Minutes after the start for each stage; -1 leaves a stage out.
+    param([string]$Pc, [double[]]$At, [string]$Status = 'Active', [double]$AgeHours = 0, [string]$File = $Pc, [string]$Title = 'Test')
+    $begin  = [DateTime]::UtcNow.AddDays(-3)
+    $stages = @('Noticed', 'Approved', 'Installed', 'Active')
+    $list   = @([ordered]@{ name = 'Started'; utc = $begin.ToString('o', $culture) })
+    for ($i = 0; $i -lt $At.Count; $i++) {
+        if ($At[$i] -ge 0) { $list += [ordered]@{ name = $stages[$i]; utc = $begin.AddMinutes($At[$i]).ToString('o', $culture) } }
+    }
+    [void][IO.Directory]::CreateDirectory($results)
+    Write-Text (Join-Path $results "$File.json") ([ordered]@{
+        schemaVersion = 1; drillId = [Guid]::NewGuid().ToString(); title = $Title; computerName = $Pc; fixedVersion = '1.0.1'
+        status = $Status; detail = ''; checkedUtc = [DateTime]::UtcNow.AddHours(-$AgeHours).ToString('o', $culture); events = $list
+    } | ConvertTo-Json -Depth 5)
+}
+function Test-Report {
+    param([string]$Name, [scriptblock]$Code)
+    Test-Case $Name {
+        $results = Join-Path $root 'results'
+        $page    = Join-Path $root 'report.html'
+        [void][IO.Directory]::CreateDirectory($results)
+        & $Code
+    }
+}
+
+Test-Report 'A real drill exports a result and builds a report' {
+    $drillRoot = Join-Path $root 'drill app'
+    try {
+        [void](Install-PatchDrillApp -Version 1.0.0 -Root $drillRoot)
+        [void](Start-PatchDrillApp -Root $drillRoot)
+        [void](Start-PatchDrill -Root $drillRoot)
+        [void](Install-PatchDrillApp -Version 1.0.1 -Root $drillRoot)
+        [void](Export-PatchDrillResult -Path $results -Root $drillRoot)
+        $before = New-PatchDrillReport -ResultsPath $results -OutputPath $page
+        Assert-Equal $before.FixedCount 0 'Fixed before restart'
+        [void](Restart-PatchDrillApp -Root $drillRoot)
+        [void](Export-PatchDrillResult -Path $results -Root $drillRoot)
+        $after = New-PatchDrillReport -ResultsPath $results -OutputPath $page -Force
+        Assert-Equal $after.AllFixed $true 'All fixed after restart'
+        Assert-Equal $after.LongestMinutes (Get-PatchDrill -Root $drillRoot).TotalMinutes 'Total'
+    }
+    finally { Remove-PatchDrill -Root $drillRoot }
+}
+Test-Report 'Report totals match a hand calculation' {
+    Write-Result 'PC-1' @(30, 90, 240, 300)
+    Write-Result 'PC-2' @(60, 120, 180, 1500)
+    $r = New-PatchDrillReport -ResultsPath $results -OutputPath $page
+    Assert-Equal $r.AllFixed $true 'AllFixed'
+    Assert-Equal $r.LongestMinutes 1500 'Longest'
+    Assert-Equal $r.SlowestStep 'Restarting' 'Slowest step'
+    $text = [IO.File]::ReadAllText($page)
+    # Averages: 45, 60, (150+60)/2 = 105 and (60+1320)/2 = 690 minutes.
+    foreach ($part in @('45 min', '1 h<', '1 h 45 min', '11 h 30 min', 'after 1 d 1 h<')) {
+        if (-not $text.Contains($part)) { throw "The report is missing '$part'." }
+    }
+}
+Test-Report 'Only Active PCs count as fixed' {
+    Write-Result 'PC-1' @(1, 2, 3, 4)
+    Write-Result 'PC-2' @(1, 2, 3, 4) -Status 'NotRunning'
+    Write-Result 'PC-3' @(1, 2, 3) -Status 'InstalledNotActive'
+    Write-Result 'PC-4' @(1) -Status 'Vulnerable'
+    Write-Result 'PC-5' @(1, 2, 3) -Status 'Active'    # Says Active, but has no Active time.
+    $r = New-PatchDrillReport -ResultsPath $results -OutputPath $page
+    Assert-Equal $r.PcCount 5 'PCs'
+    Assert-Equal $r.FixedCount 1 'Fixed'
+    Assert-Equal $r.AllFixed $false 'AllFixed'
+}
+Test-Report 'Missing, old, future, repeated and damaged results are never fixed' {
+    Write-Result 'OLD' @(1, 2, 3, 4) -AgeHours 25
+    Write-Result 'FUTURE' @(1, 2, 3, 4) -AgeHours -2
+    Write-Result 'TWICE' @(1, 2, 3, 4)
+    Write-Result 'TWICE' @(1, 2, 3, 4) -File 'TWICE-copy'
+    Write-Text (Join-Path $results 'BROKEN.json') '{ broken'
+    Write-Text (Join-Path $results 'EMPTY.json') ''
+    $r = New-PatchDrillReport -ResultsPath $results -OutputPath $page -ExpectedComputer 'OLD', 'GONE'
+    Assert-Equal $r.PcCount 6 'PCs'
+    Assert-Equal $r.FixedCount 0 'Fixed'
+}
+Test-Report 'Names and titles cannot add code to the report' {
+    Write-Result '<script>alert(1)</script>' @(1, 2, 3, 4) -File 'PC' -Title '<img src=x onerror=alert(1)>'
+    [void](New-PatchDrillReport -ResultsPath $results -OutputPath $page -ExpectedComputer '"><b>x')
+    $text = [IO.File]::ReadAllText($page)
+    if ($text -match '<script|<img|<b>') { throw 'The report contains unescaped HTML.' }
+    if (-not $text.Contains('&lt;script&gt;')) { throw 'The PC name is missing.' }
+    if ($text -match 'https?://') { throw 'The report links to the web.' }
+}
+Test-Report 'The report will not overwrite a file unless told to' {
+    Write-Result 'PC-1' @(1, 2, 3, 4)
+    Write-Text $page 'mine'
+    Assert-Throws { New-PatchDrillReport -ResultsPath $results -OutputPath $page } '*already exists*'
+    Assert-Equal ([IO.File]::ReadAllText($page)) 'mine' 'File'
+}
+Test-Report 'An empty or missing results folder gives a clear error' {
+    Assert-Throws { New-PatchDrillReport -ResultsPath $results -OutputPath $page } '*no results*'
+    Assert-Throws { New-PatchDrillReport -ResultsPath (Join-Path $root 'nope') -OutputPath $page } '*does not exist*'
+}
+Test-Report 'Numbers use the same format in every language' {
+    $thread = [Threading.Thread]::CurrentThread
+    $old = $thread.CurrentCulture
+    try {
+        $thread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('de-DE')
+        Write-Result 'PC-1' @(10, 11, 12, 15)
+        [void](New-PatchDrillReport -ResultsPath $results -OutputPath $page)
+    }
+    finally { $thread.CurrentCulture = $old }
+    if ([IO.File]::ReadAllText($page) -match 'width:\d+,\d') { throw 'A bar width uses a comma.' }
+}
+Test-Case 'The demo runs and cleans up after itself' {
+    $page = Join-Path $root 'demo report.html'
+    & (Join-Path (Join-Path $project 'examples') 'Invoke-Demo.ps1') -PauseSeconds 0 -ReportPath $page 6>$null | Out-Null
+    Assert-Equal (Test-Path -LiteralPath $page) $true 'Report'
+    $left = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PatchDrill-Demo'
+    Assert-Equal (Test-Path -LiteralPath $left) $false 'Demo folder still there'
+}
+
 # Project rules
 
 Test-Case 'Scripts are plain ASCII and make no network calls' {

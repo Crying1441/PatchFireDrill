@@ -157,26 +157,30 @@ function Get-RunningState {
     $result
 }
 
+function ConvertTo-Drill {
+    # Validates a drill record from a file. Throws if anything is missing or odd.
+    param($Raw)
+    if ([int]$Raw.schemaVersion -ne 1) { throw 'Unsupported file version.' }
+    $events = @(foreach ($entry in @($Raw.events)) {
+        if ($script:Stages -notcontains [string]$entry.name) { throw 'Unknown event.' }
+        [pscustomobject]@{ name = [string]$entry.name; utc = ConvertTo-UtcDate $entry.utc }
+    })
+    $names = @($events | ForEach-Object { $_.name })
+    if ($names -notcontains 'Started') { throw 'No start time.' }
+    if (@($names | Select-Object -Unique).Count -ne $names.Count) { throw 'Repeated event.' }
+    if ([string]::IsNullOrWhiteSpace([string]$Raw.computerName)) { throw 'No computer name.' }
+    [pscustomobject]@{
+        drillId = ([Guid][string]$Raw.drillId).ToString(); title = [string]$Raw.title
+        computerName = [string]$Raw.computerName; fixedVersion = ([Version][string]$Raw.fixedVersion).ToString()
+        events = $events
+    }
+}
+
 function Read-Drill {
     param($Paths)
     if (-not (Test-Path -LiteralPath $Paths.DrillFile)) { throw 'No drill has been started. Run Start-PatchDrill first.' }
     Assert-DrillRoot $Paths
-    try {
-        $raw = Read-JsonFile $Paths.DrillFile
-        if ([int]$raw.schemaVersion -ne 1) { throw 'Unsupported file version.' }
-        $events = @(foreach ($entry in @($raw.events)) {
-            if ($script:Stages -notcontains [string]$entry.name) { throw 'Unknown event.' }
-            [pscustomobject]@{ name = [string]$entry.name; utc = ConvertTo-UtcDate $entry.utc }
-        })
-        $names = @($events | ForEach-Object { $_.name })
-        if ($names -notcontains 'Started') { throw 'No start time.' }
-        if (@($names | Select-Object -Unique).Count -ne $names.Count) { throw 'Repeated event.' }
-        [pscustomobject]@{
-            drillId = ([Guid][string]$raw.drillId).ToString(); title = [string]$raw.title
-            computerName = [string]$raw.computerName; fixedVersion = ([Version][string]$raw.fixedVersion).ToString()
-            events = $events
-        }
-    }
+    try { ConvertTo-Drill (Read-JsonFile $Paths.DrillFile) }
     catch { throw "The drill record is damaged and can't be trusted: $($_.Exception.Message)" }
 }
 
@@ -199,6 +203,32 @@ function Save-Drill {
 function Get-DrillEvent {
     param($Drill, [string]$Name)
     $Drill.events | Where-Object { $_.name -eq $Name } | Select-Object -First 1
+}
+
+function Measure-Drill {
+    param($Drill)
+    $start    = (Get-DrillEvent $drill 'Started').utc
+    $previous = $start
+    $warnings = @()
+
+    $timeline = @(foreach ($stage in $script:Stages) {
+        $entry = Get-DrillEvent $drill $stage
+        if ($null -eq $entry) { continue }
+        $step = [Math]::Round(($entry.utc - $previous).TotalMinutes, 2)
+        if ($entry.utc -lt $previous) {
+            $step = $null
+            $warnings += "'$stage' is earlier than the step before it. Check the PC clock and logged times."
+        }
+        $previous = $entry.utc
+        [pscustomobject]@{
+            Stage = $stage; LocalTime = $entry.utc.ToLocalTime(); Utc = Format-UtcDate $entry.utc
+            MinutesInStep = $step; MinutesFromStart = [Math]::Round(($entry.utc - $start).TotalMinutes, 2)
+        }
+    })
+    $active = Get-DrillEvent $drill 'Active'
+    $total  = $null
+    if ($null -ne $active -and $active.utc -ge $start) { $total = [Math]::Round(($active.utc - $start).TotalMinutes, 2) }
+    [pscustomobject]@{ Timeline = $timeline; TotalMinutes = $total; Warnings = $warnings }
 }
 
 #endregion
@@ -463,32 +493,12 @@ function Get-PatchDrill {
     param([string]$Root = (Get-DefaultRoot))
     $paths    = Get-DrillPath $Root
     $drill    = Read-Drill $paths
-    $start    = (Get-DrillEvent $drill 'Started').utc
-    $previous = $start
-    $warnings = @()
-
-    $timeline = @(foreach ($stage in $script:Stages) {
-        $entry = Get-DrillEvent $drill $stage
-        if ($null -eq $entry) { continue }
-        $step = [Math]::Round(($entry.utc - $previous).TotalMinutes, 2)
-        if ($entry.utc -lt $previous) {
-            $step = $null
-            $warnings += "'$stage' is earlier than the step before it. Check the PC clock and logged times."
-        }
-        $previous = $entry.utc
-        [pscustomobject]@{
-            Stage = $stage; LocalTime = $entry.utc.ToLocalTime(); Utc = Format-UtcDate $entry.utc
-            MinutesInStep = $step; MinutesFromStart = [Math]::Round(($entry.utc - $start).TotalMinutes, 2)
-        }
-    })
-    $active = Get-DrillEvent $drill 'Active'
-    $total  = $null
-    if ($null -ne $active -and $active.utc -ge $start) { $total = [Math]::Round(($active.utc - $start).TotalMinutes, 2) }
+    $times    = Measure-Drill $drill
 
     [pscustomobject]@{
         DrillId = $drill.drillId; Title = $drill.title; ComputerName = $drill.computerName
-        IsComplete = ($null -ne $total); TotalMinutes = $total
-        Timeline = $timeline; Warnings = $warnings; AdvisoryPath = $paths.Advisory
+        IsComplete = ($null -ne $times.TotalMinutes); TotalMinutes = $times.TotalMinutes
+        Timeline = $times.Timeline; Warnings = $times.Warnings; AdvisoryPath = $paths.Advisory
     }
 }
 
@@ -529,7 +539,206 @@ function Remove-PatchDrill {
 
 #endregion
 
+#region Report (Phase 3)
+
+function Export-PatchDrillResult {
+    <#
+    .SYNOPSIS
+        Saves this PC's drill result as one JSON file, named after the PC.
+    .PARAMETER Path
+        The folder that collects results. It is not removed by Remove-PatchDrill.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [string]$Root = (Get-DefaultRoot)
+    )
+    $paths = Get-DrillPath $Root
+    [void](Update-PatchDrill -Root $paths.Root)
+    $drill  = Read-Drill $paths
+    $status = Get-PatchDrillStatus -Root $paths.Root
+    $folder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    [void][IO.Directory]::CreateDirectory($folder)
+    $json = [ordered]@{
+        schemaVersion = 1; drillId = $drill.drillId; title = $drill.title
+        computerName = $drill.computerName; fixedVersion = $drill.fixedVersion
+        status = $status.Status; detail = $status.Detail; checkedUtc = $status.CheckedUtc
+        events = @($drill.events | ForEach-Object { [ordered]@{ name = $_.name; utc = Format-UtcDate $_.utc } })
+    } | ConvertTo-Json -Depth 5
+    $file = Join-Path $folder ($drill.computerName + '.json')
+    [IO.File]::WriteAllText($file, $json, $script:Utf8)
+    Get-Item -LiteralPath $file
+}
+
+function New-UnknownResult {
+    param([string]$ComputerName, [string]$Detail)
+    [pscustomobject]@{
+        ComputerName = $ComputerName; Status = 'Unknown'; IsFixed = $false; Detail = $Detail
+        Title = $null; TotalMinutes = $null; Timeline = @(); Warnings = @()
+    }
+}
+
+function Read-Result {
+    # Anything that can't be trusted becomes Unknown. It never becomes fixed.
+    param([IO.FileInfo]$File, [int]$MaxAgeHours)
+    try {
+        if ($File.Length -gt 1MB) { throw 'The file is too large.' }
+        $raw     = Read-JsonFile $File.FullName
+        $drill   = ConvertTo-Drill $raw
+        $checked = ConvertTo-UtcDate $raw.checkedUtc
+        $status  = [string]$raw.status
+        if (@('Vulnerable', 'InstalledNotActive', 'Active', 'NotRunning', 'Unknown') -notcontains $status) { throw 'Unknown status.' }
+        $detail  = [string]$raw.detail
+    }
+    catch { return New-UnknownResult $File.BaseName 'The result file is damaged.' }
+
+    $age = [DateTime]::UtcNow - $checked
+    if ($age.TotalHours -gt $MaxAgeHours) { return New-UnknownResult $drill.computerName "The result is more than $MaxAgeHours hours old." }
+    if ($age.TotalMinutes -lt -5) { return New-UnknownResult $drill.computerName "The result is dated in the future. Check the PC's clock." }
+
+    $times = Measure-Drill $drill
+    if ($status -eq 'Active' -and $null -eq $times.TotalMinutes) {
+        $status = 'Unknown'; $detail = 'The fix looks active, but its time was not recorded correctly.'
+    }
+    [pscustomobject]@{
+        ComputerName = $drill.computerName; Status = $status; IsFixed = ($status -eq 'Active'); Detail = $detail
+        Title = $drill.title; TotalMinutes = $times.TotalMinutes; Timeline = $times.Timeline; Warnings = $times.Warnings
+    }
+}
+
+function Format-Duration {
+    param($Minutes)
+    if ($null -eq $Minutes) { return '-' }
+    if ($Minutes -lt 1) { return ('{0} sec' -f [int][Math]::Round($Minutes * 60)) }
+    $total = [int][Math]::Round($Minutes)
+    $days = [Math]::Floor($total / 1440); $hours = [Math]::Floor(($total % 1440) / 60); $mins = $total % 60
+    $parts = @()
+    if ($days -gt 0) { $parts += "$days d" }
+    if ($hours -gt 0) { $parts += "$hours h" }
+    if ($mins -gt 0) { $parts += "$mins min" }
+    $parts -join ' '
+}
+
+function ConvertTo-SafeHtml { param($Text) [Net.WebUtility]::HtmlEncode([string]$Text) }
+
+function New-PatchDrillReport {
+    <#
+    .SYNOPSIS
+        Builds a one-page HTML report from a folder of drill results.
+    .PARAMETER ExpectedComputer
+        PCs that should have reported. Any that did not are listed as Unknown.
+    .PARAMETER MaxAgeHours
+        Results older than this are listed as Unknown.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$ResultsPath,
+        [Parameter(Mandatory = $true)][string]$OutputPath,
+        [string[]]$ExpectedComputer = @(),
+        [ValidateRange(1, 8760)][int]$MaxAgeHours = 24,
+        [switch]$Force
+    )
+    $resolver = $ExecutionContext.SessionState.Path
+    $folder   = $resolver.GetUnresolvedProviderPathFromPSPath($ResultsPath)
+    $output   = $resolver.GetUnresolvedProviderPathFromPSPath($OutputPath)
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { throw "The results folder '$folder' does not exist." }
+    if ((Test-Path -LiteralPath $output) -and -not $Force) { throw "'$output' already exists. Use -Force to replace it." }
+
+    $read = @(Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.Extension -eq '.json' } |
+        ForEach-Object { Read-Result $_ $MaxAgeHours })
+    $results = @($read | Group-Object ComputerName | ForEach-Object {
+        if ($_.Count -gt 1) { New-UnknownResult $_.Name 'More than one result names this PC.' } else { $_.Group[0] }
+    })
+    $seen = @($results | ForEach-Object { $_.ComputerName })
+    $results += @($ExpectedComputer | Where-Object { $_ -and $seen -notcontains $_ } | Select-Object -Unique |
+        ForEach-Object { New-UnknownResult $_ 'No result was received.' })
+    if ($results.Count -eq 0) { throw 'There are no results to report.' }
+    $results = @($results | Sort-Object @{ Expression = 'IsFixed' }, @{ Expression = 'ComputerName' })
+
+    $fixed    = @($results | Where-Object { $_.IsFixed })
+    $allFixed = ($fixed.Count -eq $results.Count)
+    $longest  = $null
+    if ($fixed.Count -gt 0) { $longest = ($fixed | Measure-Object TotalMinutes -Maximum).Maximum }
+
+    # Average each step across the PCs that recorded it.
+    $labels = @{ Noticed = 'Noticing'; Approved = 'Approving'; Installed = 'Deploying'; Active = 'Restarting' }
+    $steps  = @(foreach ($stage in @('Noticed', 'Approved', 'Installed', 'Active')) {
+        $values = @($results | ForEach-Object { $_.Timeline } |
+            Where-Object { $_.Stage -eq $stage -and $null -ne $_.MinutesInStep } | ForEach-Object { $_.MinutesInStep })
+        if ($values.Count -gt 0) {
+            [pscustomobject]@{ Step = $labels[$stage]; Minutes = ($values | Measure-Object -Average).Average; Count = $values.Count }
+        }
+    })
+    $slowest = $steps | Sort-Object Minutes -Descending | Select-Object -First 1
+    $slowestName = $null
+    if ($null -ne $slowest) { $slowestName = $slowest.Step }
+
+    $titles = @($results | ForEach-Object { $_.Title } | Where-Object { $_ } | Select-Object -Unique)
+    $headline = 'Not finished: {0} of {1} PCs are running the fix' -f $fixed.Count, $results.Count
+    if ($allFixed) { $headline = 'Finished: every PC was running the fix after {0}' -f (Format-Duration $longest) }
+
+    $html = New-Object System.Text.StringBuilder
+    [void]$html.AppendLine(@'
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Patch drill report</title>
+<style>
+body{font:16px/1.5 "Segoe UI",Arial,sans-serif;color:#1d2733;background:#fff;max-width:960px;margin:0 auto;padding:24px}
+.drill{background:#fff3cd;border:1px solid #d9b84a;padding:8px 12px;font-weight:600}
+h1{font-size:28px;line-height:1.25;margin:24px 0 4px}h2{font-size:20px;margin:32px 0 8px}p{margin:4px 0}
+.muted{color:#55606e}table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #d8dee6;vertical-align:top}th{background:#f3f5f8}
+.num{text-align:right;white-space:nowrap}.ok{color:#176b35;font-weight:600}.no{color:#a32020;font-weight:600}
+.bar{background:#e6ebf1;height:14px;min-width:120px}.bar div{background:#2b6cb0;height:14px}.bar .top{background:#b7581a}
+@media print{body{padding:0}.bar,.bar div,.drill{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body>
+<p class="drill">PATCH DRILL: this report is from a practice exercise, not a real security alert.</p>
+'@)
+    [void]$html.AppendLine("<h1>$(ConvertTo-SafeHtml $headline)</h1>")
+    if ($null -ne $slowest) {
+        [void]$html.AppendLine("<p>Slowest step: <strong>$(ConvertTo-SafeHtml $slowest.Step)</strong>, averaging $(Format-Duration $slowest.Minutes).</p>")
+    }
+    [void]$html.AppendLine("<p class=`"muted`">$(ConvertTo-SafeHtml ($titles -join '; '))</p>")
+
+    if ($steps.Count -gt 0) {
+        $max = ($steps | Measure-Object Minutes -Maximum).Maximum
+        [void]$html.AppendLine('<h2>Where the time went</h2><table><tr><th>Step</th><th class="num">Average</th><th class="num">PCs</th><th>Compared with the slowest step</th></tr>')
+        foreach ($step in $steps) {
+            $width = 0
+            if ($max -gt 0) { $width = [Math]::Round(100 * $step.Minutes / $max, 1) }
+            $class = ''
+            if ($step.Step -eq $slowestName) { $class = ' class="top"' }
+            [void]$html.AppendLine(('<tr><td>{0}</td><td class="num">{1}</td><td class="num">{2}</td><td><div class="bar"><div{3} style="width:{4}%"></div></div></td></tr>' -f
+                $step.Step, (Format-Duration $step.Minutes), $step.Count, $class, $width.ToString($script:Culture)))
+        }
+        [void]$html.AppendLine('</table><p class="muted">If a step was not logged, its time is counted in the next step.</p>')
+    }
+
+    $names = @{ Vulnerable = 'Vulnerable'; InstalledNotActive = 'Installed, not active'; Active = 'Active'; NotRunning = 'Not running'; Unknown = 'Unknown' }
+    [void]$html.AppendLine('<h2>Each PC</h2><table><tr><th>PC</th><th>Status</th><th class="num">Time until active</th><th>Notes</th></tr>')
+    foreach ($pc in $results) {
+        $class = 'no'; $time = '-'
+        if ($pc.IsFixed) { $class = 'ok'; $time = Format-Duration $pc.TotalMinutes }
+        $notes = (@($pc.Detail) + @($pc.Warnings) | Where-Object { $_ }) -join ' '
+        [void]$html.AppendLine(('<tr><td>{0}</td><td class="{1}">{2}</td><td class="num">{3}</td><td>{4}</td></tr>' -f
+            (ConvertTo-SafeHtml $pc.ComputerName), $class, $names[$pc.Status], $time, (ConvertTo-SafeHtml $notes)))
+    }
+    [void]$html.AppendLine('</table><p class="muted">Only "Active" counts as fixed. Closed, unknown and missing PCs never do.</p>')
+    [void]$html.AppendLine("<p class=`"muted`">Created $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm', $script:Culture)) by PatchDrill. Times are measured on each PC from the start of its drill.</p></body></html>")
+
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($output))
+    [IO.File]::WriteAllText($output, $html.ToString(), $script:Utf8)
+    [pscustomobject]@{
+        Path = $output; PcCount = $results.Count; FixedCount = $fixed.Count; AllFixed = $allFixed
+        LongestMinutes = $longest; SlowestStep = $slowestName
+    }
+}
+
+#endregion
+
 Export-ModuleMember -Function @(
     'Install-PatchDrillApp', 'Start-PatchDrillApp', 'Stop-PatchDrillApp', 'Restart-PatchDrillApp',
     'Get-PatchDrillStatus', 'Start-PatchDrill', 'Add-PatchDrillEvent', 'Update-PatchDrill',
-    'Get-PatchDrill', 'Remove-PatchDrill')
+    'Get-PatchDrill', 'Export-PatchDrillResult', 'New-PatchDrillReport', 'Remove-PatchDrill')

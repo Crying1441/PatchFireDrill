@@ -1,13 +1,17 @@
 <#
 .SYNOPSIS
-    Runs a full patch drill on this PC in under a minute, then cleans up.
+    Runs a full patch drill on this PC in under a minute, saves a report, then cleans up.
 #>
 [CmdletBinding()]
-param([ValidateRange(0, 60)][int]$PauseSeconds = 3)
+param(
+    [ValidateRange(0, 60)][int]$PauseSeconds = 3,
+    [string]$ReportPath = (Join-Path ([IO.Path]::GetTempPath()) 'PatchDrill-demo-report.html')
+)
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'src') 'PatchDrill.psd1') -Force
 $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PatchDrill-Demo'
+$collected = Join-Path ([IO.Path]::GetTempPath()) ('PatchDrill-results-' + [Guid]::NewGuid().ToString('N'))
 
 function Show-Step {
     param([string]$Text)
@@ -39,8 +43,12 @@ try {
     Write-Host 'Timeline' -ForegroundColor Cyan
     $result.Timeline | Format-Table Stage, LocalTime, MinutesInStep, MinutesFromStart -AutoSize | Out-Host
     Write-Host "Total time until the fix was active: $($result.TotalMinutes) minutes"
+    [void](Export-PatchDrillResult -Path $collected -Root $root)
+    $report = New-PatchDrillReport -ResultsPath $collected -OutputPath $ReportPath -Force
+    Write-Host "Report: $($report.Path)" -ForegroundColor Cyan
 }
 finally {
+    if (Test-Path -LiteralPath $collected) { Remove-Item -LiteralPath $collected -Recurse -Force }
     Remove-PatchDrill -Root $root
     Write-Host 'Cleanup finished.'
 }
