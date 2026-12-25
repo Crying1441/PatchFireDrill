@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"
+  },
+  "permissions": {
+    "allow": [
+      "PowerShell(powershell.exe -NoProfile -File tests/Run-Tests.ps1)",
+      "PowerShell(pwsh.exe -NoProfile -File tests/Run-Tests.ps1)",
+      "PowerShell(powershell.exe -NoProfile -File tools/Measure-Drill.ps1)",
+      "PowerShell(git status *)",
+      "PowerShell(git diff *)",
+      "PowerShell(git log *)"
+    ],
+    "ask": [
+      "PowerShell(git push *)",
+      "PowerShell(gh pr merge *)",
+      "PowerShell(gh release *)",
+      "PowerShell(gh repo *)",
+      "PowerShell(gh workflow run *)",
+      "Bash(git push *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh release *)",
+      "Bash(gh repo *)",
+      "Bash(gh workflow run *)"
+    ],
+    "deny": [
+      "PowerShell(winget install *)",
+      "PowerShell(choco install *)",
+      "PowerShell(npm install *)",
+      "PowerShell(pip install *)",
+      "PowerShell(Install-Module *)",
+      "PowerShell(Install-PSResource *)",
+      "PowerShell(Set-ExecutionPolicy *)",
+      "PowerShell(git push --force *)",
+      "Bash(winget install *)",
+      "Bash(choco install *)",
+      "Bash(npm install *)",
+      "Bash(pip install *)",
+      "Bash(git push --force *)"
+    ]
+  }
+}

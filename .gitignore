@@ -1,3 +1,6 @@
 dist/
 results/
 report.html
+benchmarks/
+.claude/settings.local.json
+CLAUDE.local.md

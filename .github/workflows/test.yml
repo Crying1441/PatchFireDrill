@@ -28,6 +28,28 @@ jobs:
       - name: Test on PowerShell 7
         shell: pwsh
         run: ./tests/Run-Tests.ps1
+      - name: Check that the benchmark works
+        # Timings from this shared machine are not saved or judged.
+        shell: powershell
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'baseline.json'
+          $tool = './tools/Measure-Drill.ps1'
+          foreach ($shell in 'powershell', 'pwsh') {
+            & $shell -NoProfile -File $tool -Runs 3 -BaselinePath $file -SaveBaseline
+            if ($LASTEXITCODE -ne 0) { throw "The benchmark failed in $shell." }
+            $data = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+            if (@($data.measurements).Count -ne 3) { throw 'Expected three measurements.' }
+            foreach ($limit in 0.01, 9999999) {
+              foreach ($m in $data.measurements) { $m.MedianMs = $limit; $m.SlowMs = $limit }
+              [IO.File]::WriteAllText($file, ($data | ConvertTo-Json -Depth 5))
+              & $shell -NoProfile -File $tool -Runs 3 -BaselinePath $file -FailIfSlower
+              $expected = [int]($limit -lt 1)
+              if ($LASTEXITCODE -ne $expected) { throw "Exit code was $LASTEXITCODE, expected $expected." }
+            }
+          }
+          if (Get-ChildItem $env:TEMP -Filter 'PatchFireDrill benchmark*') { throw 'The benchmark left files behind.' }
+          Write-Host 'BENCHMARK OK'
+          exit 0
       - name: Build the release package and test it
         shell: powershell
         run: |
