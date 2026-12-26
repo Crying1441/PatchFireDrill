@@ -8,7 +8,7 @@ This example uses Microsoft Configuration Manager (SCCM). Another deployment too
 
 1. **Plan.** Test on a small 5-10 computer pilot group. Leave out servers and critical devices.
 2. **Warn the right people.** Tell the help desk and your security monitoring provider the date, the PC names and what the test app looks like.
-3. **Prepare the PCs.** Deploy version 1.0.0 in the signed-in user's context, because the app and its files belong to that user. Start the app and the drill on each PC.
+3. **Prepare the PCs.** Deploy version 1.0.0 in the signed-in user's context, because the app and its files belong to that user. Start the app on each PC, then pick one start time and run `Start-PatchFireDrill -At <time>Z` with that same time on every PC. The time can't be in the future, so run it once the time has passed.
 4. **Send the advisory.** Put it where real advisories arrive, clearly marked as a drill.
 5. **Respond as usual.** Staff notice it, approve it and deploy version 1.0.1 through the normal process. Restart the app the way your organization normally handles restarts.
 6. **Collect the results.** Run `Export-PatchFireDrillResult` on each PC, then copy the files into one folder.
@@ -18,8 +18,8 @@ This example uses Microsoft Configuration Manager (SCCM). Another deployment too
 
 | Gap | Why it matters |
 | --- | --- |
-| One shared start time | Each PC starts its own clock, so clocks can begin minutes apart |
 | Shared "noticed" and "approved" times | These happen once for the whole team, but must be logged on every PC |
+| Clock checks between PCs | A shared start time is only as accurate as each PC's clock |
 | Automatic collection | Someone has to gather the result files |
 | Signed scripts and results | Many organizations require signed scripts, and unsigned results can be edited |
 | Ready-made deployment packages | Each organization has to build and test its own |
