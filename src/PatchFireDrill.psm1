@@ -590,6 +590,58 @@ function Export-PatchFireDrillResult {
     Get-Item -LiteralPath $file
 }
 
+function Watch-PatchFireDrill {
+    <#
+    .SYNOPSIS
+        Saves this PC's drill result again and again until the fix is active.
+    .DESCRIPTION
+        Give every PC the same folder and the results collect themselves. If the
+        folder can't be reached, it keeps trying. Press Ctrl+C to stop early.
+        The last saved result stays in the folder.
+    .PARAMETER Path
+        The folder that collects results. It is not removed by Remove-PatchFireDrill.
+    .PARAMETER TimeoutMinutes
+        When to give up. Defaults to one day. Use 0 to check and save once.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [ValidateRange(1, 3600)][int]$IntervalSeconds = 60,
+        [ValidateRange(0, 10080)][int]$TimeoutMinutes = 1440,
+        [string]$Root = (Get-DefaultRoot)
+    )
+    $paths    = Get-DrillPath $Root
+    $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes)
+    $warned   = $false
+    while ($true) {
+        # Outside the try, so a missing or damaged drill stops the watch at once.
+        $drill = Update-PatchFireDrill -Root $paths.Root
+        $file = $null; $status = $null; $problem = $null
+        try {
+            $file = Export-PatchFireDrillResult -Path $Path -Root $paths.Root
+            # Trust what was saved, not what was meant to be saved.
+            $status = [string](Read-JsonFile $file.FullName).status
+            $drill  = Get-PatchFireDrill -Root $paths.Root
+        }
+        catch { $problem = $_.Exception.Message }
+
+        $done = $null -eq $problem -and $status -eq 'Active' -and $drill.IsComplete
+        $left = ($deadline - [DateTime]::UtcNow).TotalSeconds
+        if ($done -or $left -le 0) { break }
+        if ($null -ne $problem -and -not $warned) {
+            Write-Warning "The result could not be saved, so this will keep trying: $problem"
+            $warned = $true
+        }
+        Start-Sleep -Milliseconds ([int](1000 * [Math]::Min($IntervalSeconds, $left)))
+    }
+    if ($null -ne $problem) { throw "The result could not be saved: $problem" }
+    if (-not $done) { Write-Warning "Stopped watching before the fix was active. The last status was $status." }
+    [pscustomobject]@{
+        ComputerName = $drill.ComputerName; Status = $status; IsFixed = $done
+        TotalMinutes = $drill.TotalMinutes; Path = $file.FullName
+    }
+}
+
 function New-UnknownResult {
     param([string]$ComputerName, [string]$Detail)
     [pscustomobject]@{
@@ -641,6 +693,37 @@ function Format-Duration {
 
 function ConvertTo-SafeHtml { param($Text) [Net.WebUtility]::HtmlEncode([string]$Text) }
 
+function ConvertTo-SafeCell {
+    # Spreadsheets run text that starts with these characters as a formula.
+    param($Text)
+    $value = [string]$Text
+    if ($value -match '^[=+\-@\t\r\n]') { return "'" + $value }
+    $value
+}
+
+function ConvertTo-ReportRow {
+    # One spreadsheet row for each PC. Times are UTC.
+    param($Result)
+    $row = [ordered]@{
+        Notice = 'PATCH DRILL: not a real security alert'
+        Computer = ConvertTo-SafeCell $Result.ComputerName; Status = $Result.Status; CountsAsFixed = 'No'; MinutesUntilActive = ''
+    }
+    if ($Result.IsFixed) {
+        $row.CountsAsFixed = 'Yes'
+        $row.MinutesUntilActive = ([double]$Result.TotalMinutes).ToString($script:Culture)
+    }
+    foreach ($stage in $script:Stages) {
+        $row["${stage}Utc"] = ''
+        foreach ($entry in @($Result.Timeline)) {
+            if ($entry.Stage -eq $stage) {
+                $row["${stage}Utc"] = (ConvertTo-UtcDate $entry.Utc).ToString('yyyy-MM-dd HH:mm:ss', $script:Culture)
+            }
+        }
+    }
+    $row.Notes = ConvertTo-SafeCell ((@($Result.Detail) + @($Result.Warnings) | Where-Object { $_ }) -join ' ')
+    [pscustomobject]$row
+}
+
 function New-PatchFireDrillReport {
     <#
     .SYNOPSIS
@@ -648,7 +731,10 @@ function New-PatchFireDrillReport {
     .PARAMETER ExpectedComputer
         PCs that should have reported. Any that did not are listed as Unknown.
     .PARAMETER MaxAgeHours
-        Results older than this are listed as Unknown.
+        Results older than this are listed as Unknown. Raise it for a drill that
+        runs longer than a day, so PCs that finished early still count.
+    .PARAMETER CsvPath
+        Also saves the results as a spreadsheet file, with one row for each PC.
     #>
     [CmdletBinding()]
     param(
@@ -656,13 +742,21 @@ function New-PatchFireDrillReport {
         [Parameter(Mandatory = $true)][string]$OutputPath,
         [string[]]$ExpectedComputer = @(),
         [ValidateRange(1, 8760)][int]$MaxAgeHours = 24,
-        [switch]$Force
+        [switch]$Force,
+        [string]$CsvPath
     )
     $resolver = $ExecutionContext.SessionState.Path
     $folder   = $resolver.GetUnresolvedProviderPathFromPSPath($ResultsPath)
     $output   = $resolver.GetUnresolvedProviderPathFromPSPath($OutputPath)
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) { throw "The results folder '$folder' does not exist." }
-    if ((Test-Path -LiteralPath $output) -and -not $Force) { throw "'$output' already exists. Use -Force to replace it." }
+    $csv      = $null
+    if ($CsvPath) {
+        $csv = $resolver.GetUnresolvedProviderPathFromPSPath($CsvPath)
+        if ([IO.Path]::GetFullPath($csv) -eq [IO.Path]::GetFullPath($output)) { throw 'The report and the spreadsheet must be different files.' }
+    }
+    foreach ($file in @($output, $csv | Where-Object { $_ })) {
+        if ((Test-Path -LiteralPath $file) -and -not $Force) { throw "'$file' already exists. Use -Force to replace it." }
+    }
 
     $read = @(Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.Extension -eq '.json' } |
         ForEach-Object { Read-Result $_ $MaxAgeHours })
@@ -677,6 +771,7 @@ function New-PatchFireDrillReport {
 
     $fixed    = @($results | Where-Object { $_.IsFixed })
     $allFixed = ($fixed.Count -eq $results.Count)
+    $waiting  = @($results | Where-Object { $_.Status -eq 'InstalledNotActive' }).Count
     $longest  = $null
     if ($fixed.Count -gt 0) { $longest = ($fixed | Measure-Object TotalMinutes -Maximum).Maximum }
 
@@ -730,6 +825,9 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #d8dee6;vertical-
 <p class="drill">PATCH DRILL: this report is from a practice exercise, not a real security alert.</p>
 '@)
     [void]$html.AppendLine("<h1>$(ConvertTo-SafeHtml $headline)</h1>")
+    if ($waiting -gt 0) {
+        [void]$html.AppendLine("<p>Installed but still running the old version: $waiting of $($results.Count) PCs.</p>")
+    }
     if ($null -ne $slowest) {
         [void]$html.AppendLine("<p>Slowest step: <strong>$(ConvertTo-SafeHtml $slowest.Step)</strong>, averaging $(Format-Duration $slowest.Minutes).</p>")
     }
@@ -764,9 +862,16 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #d8dee6;vertical-
 
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($output))
     [IO.File]::WriteAllText($output, $html.ToString(), $script:Utf8)
+    if ($csv) {
+        $rows = @($results | ForEach-Object { ConvertTo-ReportRow $_ } | ConvertTo-Csv -NoTypeInformation)
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($csv))
+        # Excel needs the marker at the start of the file to read accented letters.
+        [IO.File]::WriteAllLines($csv, [string[]]$rows, (New-Object System.Text.UTF8Encoding($true)))
+    }
     [pscustomobject]@{
         Path = $output; PcCount = $results.Count; FixedCount = $fixed.Count; AllFixed = $allFixed
         LongestMinutes = $longest; SlowestStep = $slowestName; SharedStartUtc = $sharedStart
+        InstalledNotActiveCount = $waiting; CsvPath = $csv
     }
 }
 
@@ -775,4 +880,5 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #d8dee6;vertical-
 Export-ModuleMember -Function @(
     'Install-PatchFireDrillApp', 'Start-PatchFireDrillApp', 'Stop-PatchFireDrillApp', 'Restart-PatchFireDrillApp',
     'Get-PatchFireDrillStatus', 'Start-PatchFireDrill', 'Add-PatchFireDrillEvent', 'Update-PatchFireDrill',
-    'Get-PatchFireDrill', 'Export-PatchFireDrillResult', 'New-PatchFireDrillReport', 'Remove-PatchFireDrill')
+    'Get-PatchFireDrill', 'Export-PatchFireDrillResult', 'Watch-PatchFireDrill',
+    'New-PatchFireDrillReport', 'Remove-PatchFireDrill')

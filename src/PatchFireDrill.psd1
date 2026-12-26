@@ -1,6 +1,6 @@
 @{
     RootModule        = 'PatchFireDrill.psm1'
-    ModuleVersion     = '0.1.0'
+    ModuleVersion     = '0.2.0'
     GUID              = '5d0c1f0e-7b1a-4c39-9a52-3f6f0c8e21d4'
     Author            = 'Crying1441'
     Copyright         = '(c) 2026 Crying1441. MIT License.'
@@ -9,7 +9,8 @@
     FunctionsToExport = @(
         'Install-PatchFireDrillApp', 'Start-PatchFireDrillApp', 'Stop-PatchFireDrillApp', 'Restart-PatchFireDrillApp',
         'Get-PatchFireDrillStatus', 'Start-PatchFireDrill', 'Add-PatchFireDrillEvent', 'Update-PatchFireDrill',
-        'Get-PatchFireDrill', 'Export-PatchFireDrillResult', 'New-PatchFireDrillReport', 'Remove-PatchFireDrill'
+        'Get-PatchFireDrill', 'Export-PatchFireDrillResult', 'Watch-PatchFireDrill',
+        'New-PatchFireDrillReport', 'Remove-PatchFireDrill'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

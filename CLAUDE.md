@@ -6,8 +6,9 @@ PatchFireDrill measures how long a security fix takes to be **running** on Windo
 
 - Only the `Active` status counts as fixed. Missing, old or damaged data is `Unknown`, never fixed.
 - Scripts must work in Windows PowerShell 5.1 and PowerShell 7. Keep them plain ASCII.
-- The module and test app make no network calls and need no admin rights.
+- The module and test app make no network calls and need no admin rights. Saving to a folder the user chose, even a network one, is fine.
 - Every advisory, window and report says "DRILL".
+- Never replace, edit or reuse a published version's files or tag. Any fix goes in a new version, such as 0.1.1.
 - Cleanup removes only what the drill created. Never end a process the drill did not start.
 - Never put the user's employer, real PC names, or real alert or patient data in code, tests, screenshots or commits.
 
@@ -43,13 +44,14 @@ GitHub runs the tests on every push. `main` only accepts pull requests whose `te
 
 Only when the user asks:
 
-1. Set `ModuleVersion` in `src/PatchFireDrill.psd1`, give that version an entry in `CHANGELOG.md`, and update the version in the `README.md` download steps and `docs/production.md`. All of `CHANGELOG.md` becomes the release notes, so leave no "Unreleased" section.
+1. Set a new `ModuleVersion` in `src/PatchFireDrill.psd1`: 0.1.1 style for fixes, 0.2.0 style for features. Give it a `## <version>` entry in `CHANGELOG.md`, which becomes the release notes.
 2. Merge that through a pull request.
-3. Run the "Prepare release" workflow on `main`. It tests, builds and signs the zip, then creates a draft release.
+3. Run the "Prepare release" workflow on `main`. It stops if the version already exists. Otherwise it tests, builds and signs the zip, then creates a draft release.
 4. Check the draft: files, hash, attestation and notes. The user decides when to publish it.
+5. After publishing, update the zip name in the `README.md` download steps.
 
 ## Status
 
-- The repo is public. 0.1.0 is the first release. Run `gh release list` to see whether it is a draft or published.
-- Ideas for 0.2, in order: automatic result collection, signed scripts, then a ConfigMgr lab demo.
-- Do not start 0.2 work or publish a release unless the user asks.
+- The repo is public and 0.1.0 is published. 0.2.0 adds automatic collection, a spreadsheet and safer releases. Run `gh release list` to see what is published.
+- Next ideas, in order: signed scripts, collection that survives a restart, then a ConfigMgr lab demo.
+- Do not start new feature work or publish a release unless the user asks.
