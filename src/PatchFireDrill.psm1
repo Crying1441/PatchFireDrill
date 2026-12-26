@@ -274,9 +274,11 @@ function Start-PatchFireDrillApp {
     <#
     .SYNOPSIS
         Opens the test app in a visible window.
+    .PARAMETER Hidden
+        Runs the app without showing its window. Meant for automated tests, not real drills.
     #>
     [CmdletBinding()]
-    param([string]$Root = (Get-DefaultRoot))
+    param([string]$Root = (Get-DefaultRoot), [switch]$Hidden)
     $paths = Get-DrillPath $Root
     Assert-DrillRoot $paths
     $installed = Get-InstalledState $paths
@@ -294,7 +296,9 @@ function Start-PatchFireDrillApp {
         $shell = 'pwsh'
         if ([Environment]::OSVersion.Platform -eq 'Win32NT') { $shell = 'pwsh.exe' }
     }
-    $process = Start-Process -FilePath (Join-Path $PSHOME $shell) -WorkingDirectory $PSHOME -PassThru -ArgumentList @(
+    $window = @{}
+    if ($Hidden) { $window.WindowStyle = 'Hidden' }
+    $process = Start-Process @window -FilePath (Join-Path $PSHOME $shell) -WorkingDirectory $PSHOME -PassThru -ArgumentList @(
         '-NoProfile', '-File', ('"{0}"' -f $paths.AppScript), '-Root', ('"{0}"' -f $paths.Root))
 
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -340,11 +344,13 @@ function Restart-PatchFireDrillApp {
     <#
     .SYNOPSIS
         Closes and reopens the test app so it loads the installed version.
+    .PARAMETER Hidden
+        Reopens the app without showing its window. Meant for automated tests, not real drills.
     #>
     [CmdletBinding()]
-    param([string]$Root = (Get-DefaultRoot))
+    param([string]$Root = (Get-DefaultRoot), [switch]$Hidden)
     Stop-PatchFireDrillApp -Root $Root
-    Start-PatchFireDrillApp -Root $Root
+    Start-PatchFireDrillApp -Root $Root -Hidden:$Hidden
 }
 
 function Get-PatchFireDrillStatus {

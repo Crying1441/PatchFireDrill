@@ -3,7 +3,7 @@
     Times PatchFireDrill and compares it with the last baseline saved on this PC.
 .DESCRIPTION
     Measures one status check, a restart until the fix is Active, and building a
-    report from made-up results. A practice app window opens and closes.
+    report from made-up results. The practice app runs without showing its window.
 
     "Slower" means the middle time is above the slowest run in the baseline.
     Baselines stay on this PC, because times from different PCs can't be compared.
@@ -25,6 +25,8 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path (Join-Path $project 'src') 'PatchFireDrill.psd1') -Force
+# Keeps the practice app's window from popping up. Scripts called from here inherit this.
+$PSDefaultParameterValues = @{ 'Start-PatchFireDrillApp:Hidden' = $true; 'Restart-PatchFireDrillApp:Hidden' = $true }
 $culture = [Globalization.CultureInfo]::InvariantCulture
 
 if (-not $BaselinePath) {

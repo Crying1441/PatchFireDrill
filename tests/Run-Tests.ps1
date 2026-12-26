@@ -2,8 +2,8 @@
 .SYNOPSIS
     Runs every PatchFireDrill test. Needs nothing beyond Windows PowerShell 5.1.
 .DESCRIPTION
-    Uses temporary folders and cleans them up. Test app windows open and close
-    during the run. Exits with code 1 if any test fails.
+    Uses temporary folders and cleans them up. The test app runs without
+    showing its window. Exits with code 1 if any test fails.
 #>
 [CmdletBinding()]
 param()
@@ -13,6 +13,8 @@ $ErrorActionPreference = 'Stop'
 $project  = Split-Path $PSScriptRoot -Parent
 $manifest = Join-Path (Join-Path $project 'src') 'PatchFireDrill.psd1'
 Import-Module $manifest -Force
+# Keeps the practice app's window from popping up. Scripts called from here inherit this.
+$PSDefaultParameterValues = @{ 'Start-PatchFireDrillApp:Hidden' = $true; 'Restart-PatchFireDrillApp:Hidden' = $true }
 $script:Passed = 0
 $script:Failed = 0
 $culture = [Globalization.CultureInfo]::InvariantCulture
@@ -120,6 +122,14 @@ Test-Case 'Starting twice keeps one app' {
     [void](Start-PatchFireDrillApp -Root $root)
     $second = (Read-Beat).processId
     Assert-Equal $second $first 'Process number'
+}
+Test-Case 'The app can run without showing its window' {
+    [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $root)
+    Assert-Equal (Start-PatchFireDrillApp -Hidden -Root $root).RunningVersion '1.0.0' 'RunningVersion'
+    Assert-Equal (Get-Process -Id ([int](Read-Beat).processId)).MainWindowHandle ([IntPtr]::Zero) 'Window after start'
+    [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $root)
+    Assert-Equal (Restart-PatchFireDrillApp -Hidden -Root $root).Status 'Active' 'Status'
+    Assert-Equal (Get-Process -Id ([int](Read-Beat).processId)).MainWindowHandle ([IntPtr]::Zero) 'Window after restart'
 }
 Test-Case 'No install is Unknown' { Assert-Status 'Unknown' }
 Test-Case 'A damaged version file is Unknown' {
