@@ -16,14 +16,14 @@ Patch tools often report a fix as done once it is installed. A program that was 
 Get the latest zip and `SHA256SUMS.txt` from the [Releases page](https://github.com/Crying1441/PatchFireDrill/releases), then check the zip before you open it:
 
 ```powershell
-# This should match the value in SHA256SUMS.txt
+# This should match the value in SHA256SUMS.txt (capital letters don't matter)
 (Get-FileHash .\PatchFireDrill-0.1.0.zip -Algorithm SHA256).Hash
 
-# Stronger check, using the GitHub CLI: proves this repository built the file
+# Stronger check: proves this repository built the file. Needs the GitHub CLI, signed in.
 gh attestation verify .\PatchFireDrill-0.1.0.zip --repo Crying1441/PatchFireDrill
 ```
 
-If either check fails, don't use the file.
+If either check fails, don't use the file. If they pass, extract the zip.
 
 ## Try it
 
@@ -33,9 +33,9 @@ You need Windows PowerShell 5.1, which is included with Windows 10 and 11. You d
 .\examples\Invoke-Demo.ps1
 ```
 
-Run this in the folder that holds `README.md`. If you used **Code > Download ZIP** instead of a release, that may be a folder inside another folder with the same name.
+Run this in the extracted folder that holds `README.md`. If you used **Code > Download ZIP** instead of a release, that may be a folder inside another folder with the same name.
 
-The demo opens a small, clearly labeled window, runs a full drill, saves a report and cleans up after itself.
+The demo opens a small, clearly labeled window, runs a full drill, saves a report in your temp folder and cleans up everything else.
 
 ### If scripts are blocked
 
@@ -106,7 +106,7 @@ To report on several PCs, copy each PC's result file into one folder. Use `-Expe
 .\tests\Run-Tests.ps1
 ```
 
-Every push runs the tests on Windows in PowerShell 5.1 and PowerShell 7.
+Every push runs the tests on Windows in PowerShell 5.1 and PowerShell 7. A change can't be merged until they pass.
 
 ## License
 

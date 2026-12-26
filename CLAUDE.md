@@ -37,10 +37,19 @@ Never delete, skip or loosen a test to get a pass. If a test looks wrong, stop a
 | `tools/Build-Release.ps1` | Builds the release zip and hash |
 | `docs/production.md` | What real deployment would need |
 
-GitHub runs the tests on every push. Changes reach `main` through a pull request.
+GitHub runs the tests on every push. `main` only accepts pull requests whose `test` check passes. This applies to the owner too.
+
+## How to release
+
+Only when the user asks:
+
+1. Set `ModuleVersion` in `src/PatchFireDrill.psd1`, give that version an entry in `CHANGELOG.md`, and update the version in the `README.md` download steps and `docs/production.md`. All of `CHANGELOG.md` becomes the release notes, so leave no "Unreleased" section.
+2. Merge that through a pull request.
+3. Run the "Prepare release" workflow on `main`. It tests, builds and signs the zip, then creates a draft release.
+4. Check the draft: files, hash, attestation and notes. The user decides when to publish it.
 
 ## Status
 
-- 0.1.0 is built and tested but not published. The "Prepare release" workflow has never been run, because it needs the repo to be public.
-- Ideas for 0.2, in order: a shared start time for all PCs, automatic result collection, signed scripts, then a ConfigMgr lab demo.
-- Do not start 0.2 work, make the repo public or publish a release unless the user asks.
+- The repo is public. 0.1.0 is the first release. Run `gh release list` to see whether it is a draft or published.
+- Ideas for 0.2, in order: automatic result collection, signed scripts, then a ConfigMgr lab demo.
+- Do not start 0.2 work or publish a release unless the user asks.
