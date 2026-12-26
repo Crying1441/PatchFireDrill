@@ -255,6 +255,13 @@ Test-Case 'A second drill cannot overwrite the first' {
     Start-TestDrill
     Assert-Throws { Start-PatchFireDrill -Root $root } '*already exists*'
 }
+Test-Case 'A shared start in the future is refused and starts nothing' {
+    [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $root)
+    [void](Start-PatchFireDrillApp -Root $root)
+    Assert-Throws { Start-PatchFireDrill -At ([DateTime]::UtcNow.AddMinutes(10)) -Root $root } '*in the future*'
+    Assert-Equal (Test-Path -LiteralPath $drillFile) $false 'Drill record'
+    [void](Start-PatchFireDrill -Root $root)
+}
 Test-Case 'The advisory is clearly marked as a drill' {
     Start-TestDrill
     $lines = @([IO.File]::ReadAllLines((Get-PatchFireDrill -Root $root).AdvisoryPath))
@@ -280,8 +287,8 @@ Test-Case 'The drill survives closing PowerShell' {
 
 function Write-Result {
     # Minutes after the start for each stage; -1 leaves a stage out.
-    param([string]$Pc, [double[]]$At, [string]$Status = 'Active', [double]$AgeHours = 0, [string]$File = $Pc, [string]$Title = 'Test')
-    $begin  = [DateTime]::UtcNow.AddDays(-3)
+    param([string]$Pc, [double[]]$At, [string]$Status = 'Active', [double]$AgeHours = 0, [string]$File = $Pc, [string]$Title = 'Test',
+        [DateTime]$Begin = [DateTime]::UtcNow.AddDays(-3))
     $stages = @('Noticed', 'Approved', 'Installed', 'Active')
     $list   = @([ordered]@{ name = 'Started'; utc = $begin.ToString('o', $culture) })
     for ($i = 0; $i -lt $At.Count; $i++) {
@@ -320,6 +327,54 @@ Test-Report 'A real drill exports a result and builds a report' {
         Assert-Equal $after.LongestMinutes (Get-PatchFireDrill -Root $drillRoot).TotalMinutes 'Total'
     }
     finally { Remove-PatchFireDrill -Root $drillRoot }
+}
+Test-Report 'PCs given one start time measure from the same moment' {
+    $moment = [DateTime]::UtcNow.AddMinutes(-10)
+    $moment = $moment.AddTicks(-($moment.Ticks % [TimeSpan]::TicksPerSecond))
+    # The same moment, written the way PCs in two time zones might be given it.
+    $given = [ordered]@{
+        'PC-1' = $moment.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", $culture)
+        'PC-2' = $moment.AddMinutes(330).ToString("yyyy-MM-dd'T'HH:mm:ss'+05:30'", $culture)
+    }
+    foreach ($pc in $given.Keys) {
+        $drillRoot = Join-Path $root $pc
+        try {
+            [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $drillRoot)
+            [void](Start-PatchFireDrillApp -Root $drillRoot)
+            $d = Start-PatchFireDrill -At $given[$pc] -Root $drillRoot
+            Assert-Equal @($d.Timeline)[0].Utc $moment.ToString('o', $culture) "$pc start"
+            $issued = 'Issued:    ' + $moment.ToString('yyyy-MM-dd HH:mm:ss', $culture) + ' UTC'
+            Assert-Equal ([IO.File]::ReadAllText($d.AdvisoryPath).Contains($issued)) $true "$pc advisory time"
+            # Someone noticed after the shared start, but before this PC joined.
+            $d = Add-PatchFireDrillEvent -Name Noticed -At $moment.AddMinutes(4) -Root $drillRoot
+            Assert-Equal @($d.Timeline)[1].MinutesFromStart 4 "$pc noticed"
+            $file = Export-PatchFireDrillResult -Path (Join-Path $root 'export') -Root $drillRoot
+            $data = [IO.File]::ReadAllText($file.FullName) -replace '("computerName":\s*)"[^"]*"', ('$1"' + $pc + '"')
+            Write-Text (Join-Path $results "$pc.json") $data
+        }
+        finally { Remove-PatchFireDrill -Root $drillRoot }
+    }
+    $r = New-PatchFireDrillReport -ResultsPath $results -OutputPath $page
+    Assert-Equal $r.PcCount 2 'PCs'
+    Assert-Equal $r.SharedStartUtc $moment.ToString('o', $culture) 'Shared start'
+}
+Test-Report 'The report says whether PCs shared a start time' {
+    $begin = [DateTime]::SpecifyKind([DateTime]'2026-01-05T14:00:00', [DateTimeKind]::Utc)
+    Write-Result 'PC-1' @(1, 2, 3, 4) -Begin $begin
+    Write-Result 'PC-2' @(1, 2, 3, 9) -Begin $begin
+    $same = New-PatchFireDrillReport -ResultsPath $results -OutputPath $page -ExpectedComputer 'GONE'
+    Assert-Equal $same.SharedStartUtc $begin.ToString('o', $culture) 'Shared start'
+    $text = [IO.File]::ReadAllText($page)
+    Assert-Equal $text.Contains('All times are measured from the same start: 2026-01-05 14:00:00 UTC.') $true 'Shared start shown'
+    Assert-Equal $text.Contains('different times') $false 'Warning shown for a shared start'
+
+    Write-Result 'PC-3' @(1, 2, 3, 4) -Begin $begin.AddMinutes(25)
+    $mixed = New-PatchFireDrillReport -ResultsPath $results -OutputPath $page -Force
+    Assert-Equal ($null -eq $mixed.SharedStartUtc) $true 'Shared start blank when mixed'
+    Assert-Equal $mixed.FixedCount 3 'Fixed'
+    $text = [IO.File]::ReadAllText($page)
+    Assert-Equal $text.Contains('These PCs started at different times, up to 25 min apart') $true 'Different starts shown'
+    Assert-Equal $text.Contains('measured from the same start') $false 'Shared start claimed when mixed'
 }
 Test-Report 'Report totals match a hand calculation' {
     Write-Result 'PC-1' @(30, 90, 240, 300)

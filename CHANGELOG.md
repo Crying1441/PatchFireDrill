@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Every PC in a drill can use one start time: `Start-PatchFireDrill -At 2026-01-05T14:00:00Z`.
+- The report shows the shared start time, or warns that PCs started at different times.
+
 ## 0.1.0
 
 First release.

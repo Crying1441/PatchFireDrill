@@ -393,14 +393,21 @@ function Start-PatchFireDrill {
     <#
     .SYNOPSIS
         Writes a clearly marked drill advisory and starts the clock.
+    .PARAMETER At
+        When the drill started. Defaults to now. Give every PC the same value to
+        measure them all from one moment. End it with Z for UTC, such as
+        2026-01-05T14:00:00Z. Without a time zone, it is read as this PC's local time.
     #>
     [CmdletBinding()]
     param(
         [ValidateLength(1, 100)][string]$Title = 'Critical update for the PatchFireDrill test app',
-        [string]$Root = (Get-DefaultRoot)
+        [string]$Root = (Get-DefaultRoot),
+        [DateTime]$At = [DateTime]::UtcNow
     )
     $paths = Get-DrillPath $Root
     Assert-DrillRoot $paths
+    $start = $At.ToUniversalTime()
+    if ($start -gt [DateTime]::UtcNow.AddSeconds(1)) { throw 'The start time is in the future. Run this again once it has passed.' }
     if (Test-Path -LiteralPath $paths.DrillFile) {
         throw 'A drill record already exists. Save the results you need, then run Remove-PatchFireDrill.'
     }
@@ -409,17 +416,16 @@ function Start-PatchFireDrill {
         throw 'A drill must begin with version 1.0.0 installed and running. Run Install-PatchFireDrillApp -Version 1.0.0, then Start-PatchFireDrillApp.'
     }
 
-    $now   = [DateTime]::UtcNow
     $drill = [pscustomobject]@{
         drillId = [Guid]::NewGuid().ToString(); title = $Title; computerName = [Environment]::MachineName
         fixedVersion = $script:FixedVersion
-        events = @([pscustomobject]@{ name = 'Started'; utc = $now })
+        events = @([pscustomobject]@{ name = 'Started'; utc = $start })
     }
     $advisory = @(
         '*** DRILL - THIS IS NOT A REAL SECURITY ALERT - DRILL ***', ''
         "Title:     $Title"
         "Drill ID:  $($drill.drillId)"
-        "Issued:    $($now.ToString('yyyy-MM-dd HH:mm:ss', $script:Culture)) UTC"
+        "Issued:    $($start.ToString('yyyy-MM-dd HH:mm:ss', $script:Culture)) UTC"
         "Affected:  PatchFireDrill test app $script:VulnerableVersion"
         "Fixed in:  PatchFireDrill test app $script:FixedVersion", ''
         'Action: handle this through your normal patch process.'
@@ -681,6 +687,19 @@ function New-PatchFireDrillReport {
     $slowestName = $null
     if ($null -ne $slowest) { $slowestName = $slowest.Step }
 
+    # Totals can only be compared fairly if every PC started at the same moment.
+    $starts = @($results | ForEach-Object { $_.Timeline } | Where-Object { $_.Stage -eq 'Started' } |
+        ForEach-Object { ConvertTo-UtcDate $_.Utc } | Sort-Object -Unique)
+    $sharedStart = $null; $startNote = ''
+    if ($starts.Count -eq 1) {
+        $sharedStart = Format-UtcDate $starts[0]
+        $startNote = "All times are measured from the same start: $($starts[0].ToString('yyyy-MM-dd HH:mm:ss', $script:Culture)) UTC."
+    }
+    elseif ($starts.Count -gt 1) {
+        $apart = [Math]::Max(1 / 60, ($starts[-1] - $starts[0]).TotalMinutes)
+        $startNote = "These PCs started at different times, up to $(Format-Duration $apart) apart. Each PC's times are measured from its own start."
+    }
+
     $titles = @($results | ForEach-Object { $_.Title } | Where-Object { $_ } | Select-Object -Unique)
     $headline = 'Not finished: {0} of {1} PCs are running the fix' -f $fixed.Count, $results.Count
     if ($allFixed) { $headline = 'Finished: every PC was running the fix after {0}' -f (Format-Duration $longest) }
@@ -709,6 +728,7 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #d8dee6;vertical-
         [void]$html.AppendLine("<p>Slowest step: <strong>$(ConvertTo-SafeHtml $slowest.Step)</strong>, averaging $(Format-Duration $slowest.Minutes).</p>")
     }
     [void]$html.AppendLine("<p class=`"muted`">$(ConvertTo-SafeHtml ($titles -join '; '))</p>")
+    if ($startNote) { [void]$html.AppendLine("<p class=`"muted`">$(ConvertTo-SafeHtml $startNote)</p>") }
 
     if ($steps.Count -gt 0) {
         $max = ($steps | Measure-Object Minutes -Maximum).Maximum
@@ -734,13 +754,13 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #d8dee6;vertical-
             (ConvertTo-SafeHtml $pc.ComputerName), $class, $names[$pc.Status], $time, (ConvertTo-SafeHtml $notes)))
     }
     [void]$html.AppendLine('</table><p class="muted">Only "Active" counts as fixed. Closed, unknown and missing PCs never do.</p>')
-    [void]$html.AppendLine("<p class=`"muted`">Created $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm', $script:Culture)) by PatchFireDrill. Times are measured on each PC from the start of its drill.</p></body></html>")
+    [void]$html.AppendLine("<p class=`"muted`">Created $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm', $script:Culture)) by PatchFireDrill.</p></body></html>")
 
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($output))
     [IO.File]::WriteAllText($output, $html.ToString(), $script:Utf8)
     [pscustomobject]@{
         Path = $output; PcCount = $results.Count; FixedCount = $fixed.Count; AllFixed = $allFixed
-        LongestMinutes = $longest; SlowestStep = $slowestName
+        LongestMinutes = $longest; SlowestStep = $slowestName; SharedStartUtc = $sharedStart
     }
 }
 

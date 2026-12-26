@@ -66,6 +66,14 @@ New-PatchFireDrillReport -ResultsPath .\results -OutputPath .\report.html
 Remove-PatchFireDrill
 ```
 
+To time several PCs from the same moment, pick a start time and use it on each one. The `Z` means UTC, so it works across time zones:
+
+```powershell
+Start-PatchFireDrill -At 2026-01-05T14:00:00Z
+```
+
+The start time can't be in the future. The report warns you if the PCs started at different times.
+
 To report on several PCs, copy each PC's result file into one folder. Use `-ExpectedComputer` to list PCs that should have reported.
 
 ## What each status means
