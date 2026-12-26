@@ -17,7 +17,7 @@ Get the latest zip and `SHA256SUMS.txt` from the [Releases page](https://github.
 
 ```powershell
 # Use the name of the zip you downloaded
-$zip = '.\PatchFireDrill-0.1.0.zip'
+$zip = '.\PatchFireDrill-0.2.0.zip'
 
 # This should match the value in SHA256SUMS.txt (capital letters don't matter)
 (Get-FileHash $zip -Algorithm SHA256).Hash
