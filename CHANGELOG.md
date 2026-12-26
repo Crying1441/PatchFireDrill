@@ -4,6 +4,7 @@
 
 - Every PC in a drill can use one start time: `Start-PatchFireDrill -At 2026-01-05T14:00:00Z`.
 - The report shows the shared start time, or warns that PCs started at different times.
+- The tests and benchmark no longer pop up windows. `-Hidden` on the start and restart commands does this. Real drills still show the window.
 
 ## 0.1.0
 
