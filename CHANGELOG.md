@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- Collects results automatically. `Watch-PatchFireDrill -Path <folder>` saves a PC's result every minute until the fix is active, and keeps trying if the folder can't be reached.
+- Saves a spreadsheet as well as the web page: `New-PatchFireDrillReport -CsvPath .\report.csv`.
+- The report says how many PCs have the fix installed but are still running the old version.
+- Releases are safer. The release workflow stops if the version already exists, and the notes cover only the new version.
+
+This version still uses a practice app and has not been used in a production environment.
+
 ## 0.1.0
 
 First release.

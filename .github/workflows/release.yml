@@ -30,12 +30,25 @@ jobs:
           git -c "http.extraheader=AUTHORIZATION: basic $basic" fetch -q --depth 1 "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Could not get the code.' }
           git checkout -q FETCH_HEAD
+      - name: Check that this version is new
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v' + (Import-PowerShellDataFile src/PatchFireDrill.psd1).ModuleVersion
+          $used = @(gh api "repos/$env:GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the list of releases.' }
+          $used += @(gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref' | ForEach-Object { $_ -replace '^refs/tags/' })
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the list of tags.' }
+          if ($used -contains $tag) { throw "$tag already exists. Never replace published files: raise ModuleVersion and add a CHANGELOG.md entry. If it is only an unpublished draft, delete the draft first." }
+          Write-Host "$tag is new."
       - name: Test
         shell: powershell
         run: ./tests/Run-Tests.ps1
       - name: Build
         shell: powershell
-        run: ./tools/Build-Release.ps1 -OutputPath dist
+        run: ./tools/Build-Release.ps1 -OutputPath dist -NotesPath notes.md
       - name: Sign the build record
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -47,5 +60,5 @@ jobs:
         run: |
           $version = (Import-PowerShellDataFile src/PatchFireDrill.psd1).ModuleVersion
           $files = @(Get-ChildItem dist -File | ForEach-Object { $_.FullName })
-          gh release create "v$version" @files --repo $env:GITHUB_REPOSITORY --draft --target $env:GITHUB_SHA --title "PatchFireDrill $version" --notes-file CHANGELOG.md
+          gh release create "v$version" @files --repo $env:GITHUB_REPOSITORY --draft --target $env:GITHUB_SHA --title "PatchFireDrill $version" --notes-file notes.md
           if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft release.' }

@@ -450,6 +450,131 @@ Test-Report 'Numbers use the same format in every language' {
     finally { $thread.CurrentCulture = $old }
     if ([IO.File]::ReadAllText($page) -match 'width:\d+,\d') { throw 'A bar width uses a comma.' }
 }
+Test-Report 'Watching saves each change and stops once the fix is active' {
+    $drillRoot = Join-Path $root 'drill app'
+    $job = $null; $lock = $null
+    function Wait-Saved {
+        param([string]$Status)
+        for ($i = 0; $i -lt 150; $i++) {
+            $file = @(Get-ChildItem -LiteralPath $results -Filter '*.json')
+            if ($file.Count -eq 1) {
+                try { if (([IO.File]::ReadAllText($file[0].FullName) | ConvertFrom-Json).status -eq $Status) { return $file[0].FullName } }
+                catch { Write-Verbose 'The file is being saved.' }
+            }
+            Start-Sleep -Milliseconds 200
+        }
+        throw "No '$Status' result was saved. The watch is $($job.State)."
+    }
+    try {
+        [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $drillRoot)
+        [void](Start-PatchFireDrillApp -Root $drillRoot)
+        [void](Start-PatchFireDrill -Root $drillRoot)
+        $job = Start-Job -ArgumentList $manifest, $results, $drillRoot -ScriptBlock {
+            param($Manifest, $Path, $Root)
+            Import-Module $Manifest
+            Watch-PatchFireDrill -Path $Path -Root $Root -IntervalSeconds 1 -TimeoutMinutes 3 -WarningAction SilentlyContinue
+        }
+        $saved = Wait-Saved 'Vulnerable'
+        [void](Install-PatchFireDrillApp -Version 1.0.1 -Root $drillRoot)
+        [void](Wait-Saved 'InstalledNotActive')
+        Assert-Equal $job.State 'Running' 'Watch before restart'
+
+        # Block saving while the fix becomes active. The watch must not give up or claim success.
+        for ($i = 0; $null -eq $lock; $i++) {
+            try { $lock = [IO.File]::Open($saved, 'Open', 'Read', 'None') } catch { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 50 }
+        }
+        [void](Restart-PatchFireDrillApp -Root $drillRoot)
+        Start-Sleep -Seconds 3
+        Assert-Equal $job.State 'Running' 'Watch while saving is blocked'
+        $lock.Dispose()
+
+        [void](Wait-Job $job -Timeout 60)
+        Assert-Equal $job.State 'Completed' 'Watch after restart'
+        $end = Receive-Job $job
+        Assert-Equal $end.IsFixed $true 'IsFixed'
+        Assert-Equal $end.Path $saved 'Saved file'
+        $r = New-PatchFireDrillReport -ResultsPath $results -OutputPath $page
+        Assert-Equal $r.AllFixed $true 'AllFixed'
+        Assert-Equal $r.LongestMinutes $end.TotalMinutes 'Total'
+    }
+    finally {
+        if ($null -ne $lock) { $lock.Dispose() }
+        if ($null -ne $job) { Remove-Job $job -Force }
+        Remove-PatchFireDrill -Root $drillRoot
+    }
+}
+Test-Report 'Watching can time out, and never hides a failed save' {
+    $drillRoot = Join-Path $root 'drill app'
+    try {
+        [void](Install-PatchFireDrillApp -Version 1.0.0 -Root $drillRoot)
+        Assert-Throws { Watch-PatchFireDrill -Path $results -Root $drillRoot -TimeoutMinutes 0 } '*No drill has been started*'
+        [void](Start-PatchFireDrillApp -Root $drillRoot)
+        [void](Start-PatchFireDrill -Root $drillRoot)
+        $end = Watch-PatchFireDrill -Path $results -Root $drillRoot -TimeoutMinutes 0 -WarningAction SilentlyContinue
+        Assert-Equal $end.IsFixed $false 'IsFixed'
+        Assert-Equal $end.Status 'Vulnerable' 'Status'
+        Assert-Equal (Test-Path -LiteralPath $end.Path) $true 'Result saved'
+        $blocked = Join-Path $root 'a file, not a folder'
+        Write-Text $blocked 'mine'
+        Assert-Throws { Watch-PatchFireDrill -Path $blocked -Root $drillRoot -TimeoutMinutes 0 -WarningAction SilentlyContinue } '*could not be saved*'
+        Assert-Equal ([IO.File]::ReadAllText($blocked)) 'mine' 'File'
+    }
+    finally { Remove-PatchFireDrill -Root $drillRoot }
+}
+Test-Report 'The report counts PCs with the fix installed but not running' {
+    Write-Result 'PC-1' @(1, 2, 3, 4)
+    $r = New-PatchFireDrillReport -ResultsPath $results -OutputPath $page
+    Assert-Equal $r.InstalledNotActiveCount 0 'Count when finished'
+    Assert-Equal ([IO.File]::ReadAllText($page).Contains('still running the old version')) $false 'Line shown when finished'
+    Write-Result 'PC-2' @(1, 2, 3) -Status 'InstalledNotActive'
+    Write-Result 'PC-3' @(1, 2, 3) -Status 'NotRunning'
+    Write-Result 'PC-4' @(1, 2, 3) -Status 'InstalledNotActive' -AgeHours 25   # Too old to trust.
+    $r = New-PatchFireDrillReport -ResultsPath $results -OutputPath $page -Force
+    Assert-Equal $r.InstalledNotActiveCount 1 'Count'
+    Assert-Equal $r.FixedCount 1 'Fixed'
+    Assert-Equal ([IO.File]::ReadAllText($page).Contains('Installed but still running the old version: 1 of 4 PCs')) $true 'Line shown'
+}
+Test-Report 'The spreadsheet matches the report and is marked as a drill' {
+    $csv = Join-Path $root 'report.csv'
+    $begin = [DateTime]::SpecifyKind([DateTime]'2026-01-05T14:00:00', [DateTimeKind]::Utc)
+    Write-Result 'PC-1' @(1, 2, 3, 4.5) -Begin $begin
+    Write-Result 'PC-2' @(1, 2, 3, 4) -Begin $begin -Status 'NotRunning'
+    Write-Result '=cmd|calc' @(1, -1, 3, 4) -Begin $begin -File 'PC-3'
+    $thread = [Threading.Thread]::CurrentThread
+    $old = $thread.CurrentCulture
+    try {
+        $thread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('de-DE')
+        $r = New-PatchFireDrillReport -ResultsPath $results -OutputPath $page -CsvPath $csv -ExpectedComputer 'GONE'
+    }
+    finally { $thread.CurrentCulture = $old }
+    Assert-Equal $r.CsvPath $csv 'CsvPath'
+    $rows = @(Import-Csv -LiteralPath $csv)
+    Assert-Equal $rows.Count 4 'Rows'
+    Assert-Equal @($rows | Where-Object { $_.Notice -notlike '*DRILL*' }).Count 0 'Rows not marked as a drill'
+    Assert-Equal @($rows | Where-Object { $_.CountsAsFixed -eq 'Yes' }).Count $r.FixedCount 'Fixed'
+    $one = $rows | Where-Object { $_.Computer -eq 'PC-1' }
+    Assert-Equal $one.MinutesUntilActive '4.5' 'Minutes'
+    Assert-Equal $one.StartedUtc '2026-01-05 14:00:00' 'Started'
+    Assert-Equal $one.ActiveUtc '2026-01-05 14:04:30' 'Active'
+    Assert-Equal ($rows | Where-Object { $_.Computer -eq 'PC-2' }).MinutesUntilActive '' 'Minutes for a closed app'
+    $gone = $rows | Where-Object { $_.Computer -eq 'GONE' }
+    Assert-Equal "$($gone.Status)|$($gone.CountsAsFixed)|$($gone.StartedUtc)" 'Unknown|No|' 'Missing PC'
+    # Spreadsheets run text that starts with =, +, - or @ as a formula.
+    $odd = @($rows | Where-Object { $_.Computer -like '*cmd*' })[0]
+    Assert-Equal $odd.Computer "'=cmd|calc" 'Formula made safe'
+    Assert-Equal $odd.ApprovedUtc '' 'Stage not logged'
+}
+Test-Report 'The spreadsheet will not overwrite a file unless told to' {
+    $csv = Join-Path $root 'report.csv'
+    Write-Result 'PC-1' @(1, 2, 3, 4)
+    Write-Text $csv 'mine'
+    Assert-Throws { New-PatchFireDrillReport -ResultsPath $results -OutputPath $page -CsvPath $csv } '*already exists*'
+    Assert-Equal ([IO.File]::ReadAllText($csv)) 'mine' 'File'
+    Assert-Equal (Test-Path -LiteralPath $page) $false 'Report written anyway'
+    Assert-Throws { New-PatchFireDrillReport -ResultsPath $results -OutputPath $page -CsvPath $page -Force } '*different files*'
+    [void](New-PatchFireDrillReport -ResultsPath $results -OutputPath $page -CsvPath $csv -Force)
+    Assert-Equal @(Import-Csv -LiteralPath $csv).Count 1 'Rows'
+}
 Test-Case 'The demo runs and cleans up after itself' {
     $page = Join-Path $root 'demo report.html'
     & (Join-Path (Join-Path $project 'examples') 'Invoke-Demo.ps1') -PauseSeconds 0 -ReportPath $page 6>$null | Out-Null

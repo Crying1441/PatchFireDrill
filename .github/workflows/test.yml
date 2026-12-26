@@ -53,7 +53,8 @@ jobs:
       - name: Build the release package and test it
         shell: powershell
         run: |
-          ./tools/Build-Release.ps1 -OutputPath dist
+          ./tools/Build-Release.ps1 -OutputPath dist -NotesPath notes.md
+          if ((Get-Content notes.md -Raw) -match '(?m)^## ') { throw 'The release notes include another version.' }
           $zip = Get-ChildItem dist -Filter *.zip
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath dist/unzipped
           if (-not (Test-Path dist/unzipped/README.md)) { throw 'README.md is not at the top of the zip.' }
